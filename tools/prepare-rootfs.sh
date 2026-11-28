@@ -92,27 +92,17 @@ trap cleanup_mounts EXIT
 "${SUDO[@]}" mount --bind /dev "$ROOTFS/dev"
 "${SUDO[@]}" mount --bind /dev/pts "$ROOTFS/dev/pts"
 
-if [ "$USE_QEMU" -eq 1 ]; then
-    "${SUDO[@]}" "$QEMU_HOST_BIN" -L "$ROOTFS" /bin/bash -lc '
-        set -e
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update
-        apt-get install -y --no-install-recommends \
-            openssh-server openssl python3 ca-certificates
-        apt-get clean
-        rm -rf /var/lib/apt/lists/*
-    '
-else
-    "${SUDO[@]}" chroot "$ROOTFS" /bin/bash -lc '
-        set -e
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update
-        apt-get install -y --no-install-recommends \
-            openssh-server openssl python3 ca-certificates
-        apt-get clean
-        rm -rf /var/lib/apt/lists/*
-    '
-fi
+# x86_64 runner 已通过 qemu-user-binfmt / qemu-user-static 注册 binfmt_misc，
+# 所以统一用 chroot 执行 arm64 的 /bin/bash，避免 qemu -L 解析宿主路径导致架构错误。
+"${SUDO[@]}" chroot "$ROOTFS" /bin/bash -lc '
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends \
+        openssh-server openssl python3 ca-certificates
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+'
 
 cleanup_mounts
 trap - EXIT
