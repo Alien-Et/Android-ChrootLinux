@@ -1,0 +1,114 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate tag matches module.prop
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VER="$(sed -n 's/^version=//p' module.prop | head -n1)"
+          if [ -z "$VER" ]; then
+            echo "::error::module.prop 缺少 version 字段"
+            exit 1
+          fi
+          if [ "$TAG" != "$VER" ]; then
+            echo "::error::标签 $TAG 与 module.prop version=$VER 不一致，请先同步本地版本号再打标签"
+            exit 1
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "MODULE_VERSION=$VER" >> "$GITHUB_ENV"
+
+      - name: Build module zip
+        run: python3 tools/build-zip.py
+
+      - name: Verify zip and write checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="ChrootLinux-Ubuntu24.0.zip"
+          test -s "$ZIP"
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('ChrootLinux-Ubuntu24.0.zip') as z:
+              bad = z.testzip()
+              names = z.namelist()
+          if bad:
+              raise SystemExit('bad zip entry: ' + bad)
+          if len(names) != 31:
+              raise SystemExit(f'expected 31 entries, got {len(names)}')
+          print('ZIP_OK entries=%d' % len(names))
+          PY
+          sha256sum "$ZIP" > checksums.txt
+          md5sum "$ZIP" >> checksums.txt
+          cat checksums.txt
+
+      - name: Generate release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## ChrootLinux $TAG"
+            echo
+            echo "推送标签 \`$TAG\` 后由 GitHub Actions 自动构建发布。"
+            echo
+            echo "### 安装"
+            echo "- 下载 \`ChrootLinux-Ubuntu24.0.zip\`"
+            echo "- 在 KernelSU / Magisk / APatch 中安装"
+            echo "- 连接信息（IP / 端口 / 密码）在模块描述里查看"
+            echo
+            echo "### 包含"
+            echo "- Ubuntu 24.04 arm64 rootfs"
+            echo "- KernelSU / APatch WebUI"
+            echo "- 启动 / 停止 / 改密码 / 文件管理 / SSH 日志"
+            echo
+            echo "### 校验"
+            echo '```text'
+            cat checksums.txt
+            echo '```'
+          } > release-notes.md
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChrootLinux-${{ github.ref_name }}
+          path: |
+            ChrootLinux-Ubuntu24.0.zip
+            checksums.txt
+          retention-days: 30
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="ChrootLinux-Ubuntu24.0.zip"
+          PRERELEASE=""
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE="--prerelease"
+          fi
+          gh release create "$TAG" \
+            "$ZIP" \
+            "checksums.txt" \
+            --title "ChrootLinux $TAG" \
+            --notes-file release-notes.md \
+            --verify-tag \
+            $PRERELEASE

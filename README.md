@@ -83,6 +83,18 @@ set.sh
 - busybox（KernelSU Manager 内置或安装 BusyBox 模块）
 - aarch64
 
+## 自动打包与发布
+
+仓库带 GitHub Actions：推送 `v*` 标签后，自动生成 `ChrootLinux-Ubuntu24.0.zip` 并发布到 Release。
+
+流程：
+
+1. 先把 `module.prop` 的 `version` 改成与标签一致（例如 `v1.2.1`），提交
+2. 打标签并推送：`git tag v1.2.1 && git push origin v1.2.1`
+3. Actions 校验标签与 `module.prop` 一致 → 构建 zip → 生成 `checksums.txt` → 上传 Release
+
+标签与 `module.prop` 不一致时 workflow 会直接失败，避免标签和源码版本错位。
+
 ## 开源协议与出处
 
 本项目以 **GPL-3.0** 开源，完整许可证见 [`LICENSE`](LICENSE)。
