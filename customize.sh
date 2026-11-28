@@ -205,9 +205,14 @@ backup_rootfs() {
     _label=$(get_rootfs_label "$_src")
     _safe=$(printf '%s' "$_label" | tr -c 'A-Za-z0-9._-' '_')
     _ts=$(date +%Y%m%d-%H%M%S)
-    _bak="$BAK_DIR/ubuntu-$_safe-$_ts.tar.xz"
+    _bak="$BAK_DIR/ubuntu-$_safe-$_ts.tar.gz"
     ui_print "- 替换安装：正在打包旧 rootfs 到 $_bak"
-    if tar -cJf "$_bak" -C "$LINUX_DIR" "$rootfs_name"; then
+    if [ -n "$_bb" ]; then
+        PATH="/system/bin:$PATH" "$_bb" tar -czf "$_bak" -C "$LINUX_DIR" "$rootfs_name"
+    else
+        PATH="/system/bin:$PATH" tar -czf "$_bak" -C "$LINUX_DIR" "$rootfs_name"
+    fi
+    if [ $? -eq 0 ]; then
         printf '%s\n' "$_label" > "$_bak.version" 2>/dev/null
         ui_print "- 旧 rootfs 已打包为 bak"
     else
@@ -273,7 +278,11 @@ ui_print "- 正在解压 rootfs 到暂存目录..."
 STAGE_DIR="$LINUX_DIR/.rootfs_stage"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
-tar -xf $MODPATH/$tar_name.tar.xz -C "$STAGE_DIR"
+if [ -n "$_bb" ]; then
+    "$_bb" tar -xf "$MODPATH/$tar_name.tar.xz" -C "$STAGE_DIR"
+else
+    tar -xf "$MODPATH/$tar_name.tar.xz" -C "$STAGE_DIR"
+fi
 if [ $? -ne 0 ] || [ ! -d "$STAGE_DIR/$rootfs_dir/usr/bin" ]; then
     rm -rf "$STAGE_DIR"
     ui_print "! rootfs 解压失败或结构异常"

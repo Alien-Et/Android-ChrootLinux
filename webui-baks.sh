@@ -33,7 +33,7 @@ valid_name() {
     local n="$1"
     case "$n" in
         */*|..*) return 1 ;;
-        ubuntu-*.tar.xz|pre-rollback-*.tar.xz) return 0 ;;
+        ubuntu-*.tar.xz|ubuntu-*.tar.gz|pre-rollback-*.tar.xz|pre-rollback-*.tar.gz) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -92,8 +92,12 @@ backup_current() {
     mkdir -p "$BAK_DIR" 2>/dev/null || return 1
     label=$(current_label | sed 's/[^A-Za-z0-9._-]/_/g')
     ts=$(date +%Y%m%d-%H%M%S)
-    name="pre-rollback-$label-$ts.tar.xz"
-    tar -cJf "$BAK_DIR/$name" -C "$LINUX_DIR" "$rootfs_name" 2>/dev/null || return 1
+    name="pre-rollback-$label-$ts.tar.gz"
+    if [ -n "$busybox" ]; then
+        PATH="/system/bin:$PATH" "$busybox" tar -czf "$BAK_DIR/$name" -C "$LINUX_DIR" "$rootfs_name" 2>/dev/null || return 1
+    else
+        PATH="/system/bin:$PATH" tar -czf "$BAK_DIR/$name" -C "$LINUX_DIR" "$rootfs_name" 2>/dev/null || return 1
+    fi
     printf '%s\n' "$(current_label)" > "$BAK_DIR/$name.version" 2>/dev/null
     printf '%s' "$name"
 }
@@ -103,7 +107,7 @@ case "$ACTION" in
     list)
         mkdir -p "$BAK_DIR" 2>/dev/null
         OUT="EMPTY=1"
-        for f in "$BAK_DIR"/*.tar.xz; do
+        for f in "$BAK_DIR"/*.tar.xz "$BAK_DIR"/*.tar.gz; do
             [ -f "$f" ] || continue
             n=${f##*/}
             v=$(read_label "$n")
@@ -132,7 +136,11 @@ BAK=$n|$v|$s"; fi
         STAGE="$LINUX_DIR/.rollback_stage"
         rm -rf "$STAGE" 2>/dev/null
         mkdir -p "$STAGE" 2>/dev/null || die "无法创建回滚暂存目录"
-        tar -xf "$BAK_DIR/$n" -C "$STAGE" 2>/dev/null || die "备份解压失败"
+        if [ -n "$busybox" ]; then
+            "$busybox" tar -xf "$BAK_DIR/$n" -C "$STAGE" 2>/dev/null || die "备份解压失败"
+        else
+            tar -xf "$BAK_DIR/$n" -C "$STAGE" 2>/dev/null || die "备份解压失败"
+        fi
         [ -d "$STAGE/$rootfs_name/usr/bin" ] || die "备份结构异常"
         rm -rf "$MNT" 2>/dev/null || die "旧 rootfs 删除失败"
         mv "$STAGE/$rootfs_name" "$MNT" 2>/dev/null || die "备份恢复失败"
