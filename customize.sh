@@ -120,7 +120,8 @@ done
 if [ -n "$_bb" ]; then _CP="$_bb cp"; else _CP="cp"; fi
 
 # ── 安装模式选择 ──
-# 音量下切换，音量上确认。无 getevent / 无按键时 10 秒内自动采用默认项：增量安装。
+# 音量下切换，音量上确认。ASH_STANDALONE=1 下用 /system/bin/getevent -qlc 1 读取一次按键；
+# 无按键时 10 秒内自动采用默认项：增量安装。
 # 也可预先写入 /data/local/linux/.install-mode（incremental|replace|skip）做无人值守安装。
 install_mode_label() {
     case "$1" in
@@ -132,17 +133,24 @@ install_mode_label() {
 }
 
 read_install_key() {
-    local _k=""
-    if [ -n "$_bb" ] && [ -x /system/bin/getevent ]; then
-        _k=$($_bb timeout 1 /system/bin/getevent -ql /dev/input/event* 2>/dev/null | $_bb grep -m1 -E 'KEY_VOLUME(UP|DOWN)' || true)
-    elif command -v getevent >/dev/null 2>&1; then
-        _k=$(getevent -ql /dev/input/event* 2>/dev/null | $_bb grep -m1 -E 'KEY_VOLUME(UP|DOWN)' || true)
-    fi
-    case "$_k" in
-        *KEY_VOLUMEUP*) echo UP ;;
-        *KEY_VOLUMEDOWN*) echo DOWN ;;
-        *) echo NONE ;;
-    esac
+    local _event _idle=0
+    # 参考 OpenList-Magisk 的 until_key：
+    # getevent 只接受一个 device 参数，不能传 /dev/input/event*（会直接打印 usage）。
+    # 不传设备时由 getevent 自行读取输入事件，再用 awk 取 EV_KEY / DOWN 的键名。
+    while :; do
+        if [ -n "$_bb" ]; then
+            _event=$("$_bb" timeout 1 getevent -qlc 1 2>/dev/null | awk '{if ($2=="EV_KEY" && $4=="DOWN") {print $3; exit}}')
+        else
+            _event=$(getevent -qlc 1 2>/dev/null | awk '{if ($2=="EV_KEY" && $4=="DOWN") {print $3; exit}}')
+        fi
+        case "$_event" in
+            KEY_VOLUMEUP) echo UP; return ;;
+            KEY_VOLUMEDOWN) echo DOWN; return ;;
+        esac
+        _idle=$((_idle + 1))
+        [ "$_idle" -ge 20 ] && { echo NONE; return; }
+        sleep 0.5 2>/dev/null || sleep 1
+    done
 }
 
 choose_install_mode() {
@@ -166,7 +174,7 @@ choose_install_mode() {
     ui_print "  3. $(install_mode_label skip)"
     ui_print "  音量下切换，音量上确认；10 秒无操作默认：$(install_mode_label incremental)"
     ui_print "> 当前：$(install_mode_label incremental)"
-    while [ $_i -lt 20 ]; do
+    while [ "$_confirmed" = "0" ]; do
         _key=$(read_install_key)
         case "$_key" in
             DOWN)
@@ -180,11 +188,11 @@ choose_install_mode() {
                 ;;
             UP)
                 _confirmed=1
+                ;;
+            *)
                 break
                 ;;
         esac
-        sleep 0.5 2>/dev/null || sleep 1
-        _i=$((_i + 1))
     done
     [ "$_confirmed" = "1" ] || INSTALL_MODE="incremental"
     ui_print "- 已选择：$(install_mode_label "$INSTALL_MODE")"
