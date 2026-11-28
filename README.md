@@ -21,7 +21,7 @@
 
 ## 安装
 
-1. 在 KernelSU / Magisk / APatch 中安装 `ChrootLinux-Ubuntu24.0.zip`（Ubuntu 24.04.5 LTS）或 `ChrootLinux-Ubuntu26.0.zip`（Ubuntu 26.04.1 LTS）
+1. 在 KernelSU / Magisk / APatch 中安装 `ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip`（Ubuntu 24.04.5 LTS）或 `ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip`（Ubuntu 26.04.1 LTS）
 2. 安装完成后，模块描述里会显示 `连接<IP>:<端口>,用户root,密码:<密码>`
 3. 连接：
 
@@ -90,13 +90,13 @@ set.sh
 仓库带 GitHub Actions：推送 `v*` 标签后，自动生成两个 zip 并发布到同一个 Release：
 
 ```text
-ChrootLinux-Ubuntu24.0.zip   Ubuntu 24.04.5 LTS arm64
-ChrootLinux-Ubuntu26.0.zip   Ubuntu 26.04.1 LTS arm64
+ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip   Ubuntu 24.04.5 LTS arm64
+ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip   Ubuntu 26.04.1 LTS arm64
 ```
 
 流程：
 
-1. 打标签并推送：`git tag v1.3.0 && git push origin v1.3.0`
+1. 打标签并推送：`git tag v1.0.0 && git push origin v1.0.0`
 2. Actions 校验标签格式必须为 `vX.Y.Z`
 3. Actions 根据标签自动写入 CI 工作区里的 `module.prop`：
    - `version=vX.Y.Z`

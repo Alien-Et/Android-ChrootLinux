@@ -3,7 +3,7 @@
 import os, zipfile, hashlib
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.environ.get('CHROOTLINUX_ZIP') or os.environ.get('ZIP_NAME') or os.path.join(HERE, 'ChrootLinux-Ubuntu26.0.zip')
+OUT = os.environ.get('CHROOTLINUX_ZIP') or os.environ.get('ZIP_NAME') or os.path.join(HERE, 'ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip')
 
 FILES = [
     'LICENSE',

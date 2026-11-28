@@ -21,10 +21,10 @@ jobs:
         include:
           - ver: 24.04.5
             label: Ubuntu 24.04.5 LTS arm64
-            zip: ChrootLinux-Ubuntu24.0.zip
+            zip: ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip
           - ver: 26.04.1
             label: Ubuntu 26.04.1 LTS arm64
-            zip: ChrootLinux-Ubuntu26.0.zip
+            zip: ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip
 
     env:
       UBUNTU_BASE_VERSION: ${{ matrix.ver }}
@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::标签必须是 vX.Y.Z，例如 v1.3.0，当前是 $TAG"
+            echo "::error::标签必须是 vX.Y.Z，例如 v1.0.0，当前是 $TAG"
             exit 1
           fi
           VER="${TAG#v}"
@@ -116,7 +116,7 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::标签必须是 vX.Y.Z，例如 v1.3.0，当前是 $TAG"
+            echo "::error::标签必须是 vX.Y.Z，例如 v1.0.0，当前是 $TAG"
             exit 1
           fi
           VER="${TAG#v}"
@@ -137,8 +137,8 @@ jobs:
             echo "- module.prop：\`versionCode=$VERSION_CODE\`"
             echo
             echo "### 可选安装包"
-            echo "- \`ChrootLinux-Ubuntu24.0.zip\`：Ubuntu 24.04.5 LTS arm64 rootfs"
-            echo "- \`ChrootLinux-Ubuntu26.0.zip\`：Ubuntu 26.04.1 LTS arm64 rootfs"
+            echo "- \`ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip\`：Ubuntu 24.04.5 LTS arm64 rootfs"
+            echo "- \`ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip\`：Ubuntu 26.04.1 LTS arm64 rootfs"
             echo "- 两个 zip 的模块脚本相同，区别只在内置 rootfs 版本"
             echo "- 在 KernelSU / Magisk / APatch 中安装；安装界面可用音量键选择增量安装 / 替换安装 / 跳过 rootfs"
             echo "- 连接信息（IP / 端口 / 密码）在模块描述和 WebUI 中查看"
@@ -162,8 +162,8 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$TAG" \
-            dist/ChrootLinux-Ubuntu24.0.zip \
-            dist/ChrootLinux-Ubuntu26.0.zip \
+            dist/ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip \
+            dist/ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip \
             dist/checksums.txt \
             --title "ChrootLinux $TAG" \
             --notes-file dist/release-notes.md \
