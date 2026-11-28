@@ -36,7 +36,7 @@ QEMU_HOST_BIN=""
 if [ "$USE_QEMU" -eq 1 ]; then
     QEMU_PKG=""
     for cand in qemu-user-static qemu-user-binfmt qemu-user-binfmt-hwe; do
-        candidate="$(apt-cache policy "$cand" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
+        candidate="$(apt-cache policy "$cand" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')" || candidate=""
         if [ -n "$candidate" ] && [ "$candidate" != "(none)" ]; then
             QEMU_PKG="$cand"
             break
