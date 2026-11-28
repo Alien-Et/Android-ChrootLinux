@@ -1,0 +1,6 @@
+id=ChrootLinux
+name=ChrootLinux
+version=v1.2.0
+versionCode=120
+author=👻阿飘
+description=连接IP:端口（安装后自动写入本描述）,用户root［Ubuntu 24.04 LTS arm64］

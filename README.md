@@ -1,0 +1,100 @@
+# ChrootLinux
+
+在 Android 上以真 chroot 方式运行 **Ubuntu 24.04 LTS (arm64)**，通过 SSH 使用，并把 Android 的命令行能力（`am` / `pm` / `cmd` / `dumpsys` / `input` / `screencap` / `logcat`）桥接进 Linux。
+
+- 支持 Magisk / KernelSU / APatch
+- 共享 Android 内核与 binder，无 proot 拦截开销
+- rootfs 可整体替换，用户数据放在 rootfs 之外，升级不丢
+
+## 特性
+
+- 持久化：`/root`、`/workspace`、`/usr/local`、`/opt` 绑定到 `/data/local/linux/` 下，重装不丢
+- SSH host key 跨重装保留，客户端不会报指纹变更
+- 端口随机（20000–59999）、root 密码 12 位随机，写入模块描述
+- 密码可随时在 WebUI 里改（状态页「密码」行右侧「修改」），改完立即生效、无需重启 SSH
+- `/data` 白名单挂载：应用目录只读，仅 `media`、`local/tmp` 可写
+- 厂商分区（`system_ext` / `product` / `my_*` / `*_dlkm`）只读挂载，`screencap`、`app_process` 可用
+- 安装时自动停止运行中的 chroot，支持 `/data/local/linux/.no_auto_stop` 保护长任务
+- `set.sh` 一键修复 DNS / SSH / Android 兼容组
+
+## 安装
+
+1. 在 KernelSU / Magisk / APatch 中安装 `ChrootLinux-Ubuntu24.0.zip`
+2. 安装完成后，模块描述里会显示 `连接<IP>:<端口>,用户root,密码:<密码>`
+3. 连接：
+
+```sh
+ssh root@<IP> -p <端口>
+sftp -P <端口> root@<IP>
+```
+
+## 日常操作
+
+**KernelSU / APatch**：模块卡片上的「打开」→ WebUI 里点「启动 / 停止」。界面是深色毛玻璃风格（大圆角卡片 + `backdrop-filter` 模糊 + 背景光斑）。
+
+**Magisk**（没有 WebUI 机制）：用模块目录里的同名脚本。
+
+```sh
+# 启动（开机也会自动启动）
+su -c 'sh /data/adb/modules/ChrootLinux/start-chroot-linux-ubuntu.sh'
+
+# 停止
+su -c 'sh /data/adb/modules/ChrootLinux/stop-chroot-linux-ubuntu.sh'
+
+# chroot 内一键修复
+set.sh
+```
+
+不再往 `/sdcard` 放入口脚本（旧版本留下的会被安装过程自动清掉）。
+
+## 目录约定
+
+```
+/data/local/linux/ubuntu      rootfs（可替换）
+/data/local/linux/root_home   → chroot /root
+/data/local/linux/workspace   → chroot /workspace
+/data/local/linux/usr_local   → chroot /usr/local
+/data/local/linux/opt         → chroot /opt
+/data/local/linux/etc_ssh     SSH host key 备份
+/data/adb/modules/ChrootLinux 模块本体（chroot.conf 存端口）
+```
+
+## 文档
+
+完整文档见 [`docs/`](docs/)，按结构编号，最后一篇是总结：
+
+| 篇 | 内容 |
+|---|---|
+| [01 整体架构](docs/01.整体架构.md) | 目录布局、文件职责、三条执行链、挂载顺序 |
+| [02 安装流程](docs/02.安装流程.md) | customize.sh 全流程、增量安装、随机端口密码 |
+| [03 启动与停止](docs/03.启动与停止.md) | service / start / stop 三条链路 |
+| [04 挂载体系](docs/04.挂载体系.md) | dev、Android 桥接、/data 白名单、厂商分区、持久区 |
+| [05 持久化设计](docs/05.持久化设计.md) | 五个持久目录、host key 生命周期 |
+| [06 SSH 与网络](docs/06.SSH与网络.md) | 端口、密码、IP 判定、sshd 启动策略、DNS、兼容组 |
+| [07 自动停止与保护开关](docs/07.自动停止与保护开关.md) | stop_running_chroot 原理与实测 |
+| [08 排障手册](docs/08.排障手册.md) | 故障速查表与逐项处理 |
+| [09 KernelSU WebUI](docs/09.KSU-WebUI.md) | 网页控制面板：状态、启停、改密码、文件管理、日志 |
+| [10 总结](docs/10.总结.md) | 设计取舍、能力清单、已知问题、演进记录 |
+
+## 环境要求
+
+- Android 11+（实测 Android 16 / 内核 5.15.x-android13 / aarch64）
+- Root：KernelSU / Magisk / APatch
+- busybox（KernelSU Manager 内置或安装 BusyBox 模块）
+- aarch64
+
+## 开源协议与出处
+
+本项目以 **GPL-3.0** 开源，完整许可证见 [`LICENSE`](LICENSE)。
+
+原始仓库：<https://github.com/Alien-Et/Android-ChrootLinux>  
+作者：👻阿飘（Alien-Et）
+
+Fork / 二次分发必须：
+
+1. 在 README、模块描述或发布页注明上述原始仓库与作者；
+2. 保持 GPL-3.0 开源**完整源码**，不得闭源分发；
+3. 保留 `LICENSE`、`NOTICE.md` 和已有版权声明；
+4. 说明你相对上游做了哪些改动。
+
+详见 [`NOTICE.md`](NOTICE.md)。

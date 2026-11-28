@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""把本仓库打包成 Magisk / KernelSU / APatch 模块 zip。"""
+import os, zipfile, hashlib
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.environ.get('CHROOTLINUX_ZIP', os.path.join(HERE, 'ChrootLinux-Ubuntu24.0.zip'))
+
+FILES = [
+    'LICENSE',
+    'NOTICE.md',
+    'META-INF/com/google/android/update-binary',
+    'META-INF/com/google/android/updater-script',
+    'chroot-linux-ubuntu.tar.xz',
+    'customize.sh',
+    'functions.sh',
+    'module.prop',
+    'service.sh',
+    'set.sh',
+    'start-chroot-linux-ubuntu.sh',
+    'stop-chroot-linux-ubuntu.sh',
+    'system.prop',
+    'README.md',
+    'webui-status.sh',
+    'webui-ls.sh',
+    'webui-log.sh',
+    'webui-mounts.sh',
+    'webui-desc.sh',
+    'webui-account.sh',
+    'webroot/index.html',
+    'docs/01.整体架构.md',
+    'docs/02.安装流程.md',
+    'docs/03.启动与停止.md',
+    'docs/04.挂载体系.md',
+    'docs/05.持久化设计.md',
+    'docs/06.SSH与网络.md',
+    'docs/07.自动停止与保护开关.md',
+    'docs/08.排障手册.md',
+    'docs/09.KSU-WebUI.md',
+    'docs/10.总结.md',
+]
+STORE = {'chroot-linux-ubuntu.tar.xz'}
+
+missing = [f for f in FILES if not os.path.isfile(os.path.join(HERE, f))]
+if missing:
+    raise SystemExit('MISSING: ' + ' '.join(missing))
+if os.path.exists(OUT):
+    os.remove(OUT)
+with zipfile.ZipFile(OUT, 'w') as z:
+    for f in FILES:
+        ct = zipfile.ZIP_STORED if f in STORE else zipfile.ZIP_DEFLATED
+        z.write(os.path.join(HERE, f), f, compress_type=ct)
+with zipfile.ZipFile(OUT) as z:
+    bad = z.testzip()
+    n = len(z.namelist())
+size = os.path.getsize(OUT)
+md5 = hashlib.md5(open(OUT, 'rb').read()).hexdigest()
+print('ENTRIES=%d TESTZIP=%s SIZE=%d MD5=%s' % (n, bad or 'ok', size, md5))

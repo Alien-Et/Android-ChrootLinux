@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>ChrootLinux</title>
+<style>
+  :root{
+    --bg:#0a0e14;
+    --glass:rgba(255,255,255,.075);
+    --glass-weak:rgba(255,255,255,.045);
+    --stroke:rgba(255,255,255,.14);
+    --txt:#eef3fa; --dim:#93a1b3;
+    --ok:#46e08a; --err:#ff7b7b; --pri:#5b8cff; --pri2:#3d6cf0;
+    --r-xl:30px; --r-lg:24px; --r-md:18px; --r-sm:13px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--txt);overflow-x:hidden;
+    font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans CJK SC",sans-serif;
+    padding:20px calc(18px + env(safe-area-inset-right)) 44px calc(18px + env(safe-area-inset-left));
+  }
+  /* 背景光斑：给毛玻璃提供可模糊的内容 */
+  .glow{position:fixed;border-radius:50%;filter:blur(72px);pointer-events:none;z-index:0}
+  .g1{width:340px;height:340px;background:#3b6cff;opacity:.5;top:-130px;left:-90px}
+  .g2{width:300px;height:300px;background:#00d4a0;opacity:.42;bottom:-110px;right:-80px}
+  .g3{width:260px;height:260px;background:#a855f7;opacity:.3;top:38%;right:-130px}
+  .wrap{position:relative;z-index:1;max-width:560px;margin:0 auto}
+
+  .glass{
+    background:var(--glass);
+    -webkit-backdrop-filter:blur(26px) saturate(175%);
+    backdrop-filter:blur(26px) saturate(175%);
+    border:1px solid var(--stroke);
+    border-radius:var(--r-xl);
+    box-shadow:0 10px 36px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.10);
+  }
+  @supports not ((backdrop-filter:blur(2px)) or (-webkit-backdrop-filter:blur(2px))){
+    .glass{background:rgba(20,26,34,.94)}
+  }
+
+  header{display:flex;align-items:center;gap:10px;margin:2px 4px 16px}
+  h1{font-size:20px;margin:0;font-weight:680;letter-spacing:.3px}
+  .badge{margin-left:auto;font-size:12px;padding:6px 13px;border-radius:999px;
+    border:1px solid var(--stroke);background:rgba(255,255,255,.06);color:var(--dim);white-space:nowrap}
+  .badge.on{background:rgba(70,224,138,.22);border-color:rgba(70,224,138,.45);color:#b7ffd6;font-weight:600}
+  .badge.off{background:rgba(255,123,123,.16);border-color:rgba(255,123,123,.38);color:#ffc9c9}
+
+  .tabs{display:flex;gap:6px;padding:5px;margin-bottom:14px;
+    background:var(--glass-weak);border:1px solid var(--stroke);border-radius:999px;
+    -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+  .tab{flex:1;border:0;background:transparent;color:var(--dim);font:inherit;font-size:14px;
+    font-weight:600;padding:10px;border-radius:999px;transition:.2s}
+  .tab.active{background:rgba(255,255,255,.14);color:var(--txt);box-shadow:0 2px 10px rgba(0,0,0,.25)}
+
+  .card{padding:4px 16px;margin-bottom:14px}
+  .row{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+  .row:last-child{border-bottom:0}
+  .row>span{color:var(--dim);font-size:13px;flex:0 0 66px}
+  .row>span.rowbtns{flex:0 0 auto;display:flex;gap:5px}
+  .rowbtns .btn.mini{padding:5px 8px;font-size:11px;white-space:nowrap}
+  /* 密码行：改成 grid —— 第一行「密码 + 按钮」，第二行密码值独占整宽且绝不折行。
+     不用 flex-wrap 是因为 WebView 里 #pw 的 flex-basis:100% 会被 .row>b 的 flex:1 压掉。 */
+  /* 账号区：用户名和密码用同一套三列网格（标签 / 值 / 按钮），两行对齐规则一致 */
+  .row.pwwrap{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:10px;align-items:center}
+  .row.pwwrap>span:first-child{grid-column:1;grid-row:1}
+  .row.pwwrap>b{grid-column:2;grid-row:1;min-width:0;font-weight:560;font-size:14px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
+  .row.pwwrap>.rowbtns{grid-column:3;grid-row:1;justify-self:end}
+  .row.pwwrap>#pw{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;
+    letter-spacing:.3px;color:#dbe6f2}
+  .row>b{flex:1;font-weight:560;font-size:14px;word-break:break-all;font-variant-numeric:tabular-nums}
+
+  .btn{border:1px solid var(--stroke);background:rgba(255,255,255,.08);color:var(--txt);
+    border-radius:var(--r-md);padding:15px 10px;font:inherit;font-size:15px;font-weight:600;
+    -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);transition:.16s}
+  .btn:active{transform:scale(.97)}
+  .btn:disabled{opacity:.4}
+  .btn.primary{background:linear-gradient(135deg,var(--pri),var(--pri2));border-color:transparent;
+    box-shadow:0 8px 24px rgba(61,108,240,.35)}
+  .btn.danger{color:#ffb3b3}
+  .btn.mini{border-radius:var(--r-sm);padding:7px 13px;font-size:12px;font-weight:500}
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-bottom:14px}
+  .actions .full{grid-column:1/-1}
+  .actions.three{grid-template-columns:1fr 1fr 1fr}
+
+
+  .log{background:rgba(0,0,0,.36);border:1px solid rgba(255,255,255,.08);border-radius:var(--r-md);
+    padding:12px;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;color:#b9c4d2;
+    max-height:42vh;overflow:auto;white-space:pre-wrap;word-break:break-all;margin:0}
+  /* 连接地址 */
+  .addrbox{padding:14px 16px 10px;margin-bottom:14px}
+  .addrhead{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+  .addrhead>span{color:var(--dim);font-size:12px;letter-spacing:.5px}
+  .addrgrp{padding:12px 0}
+  .addrgrp+.addrgrp{border-top:1px solid rgba(255,255,255,.07)}
+  .addrname{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+  .addrname>em{font-style:normal;font-size:11.5px;color:var(--dim)}
+  .addrpair{display:block}
+  .addrfield{background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.09);
+    border-radius:var(--r-md);padding:9px 12px;min-width:0}
+  .addrfield>i{display:block;font-style:normal;font-size:10.5px;color:#7f8ea0;
+    letter-spacing:.6px;margin-bottom:3px}
+  .addrfield>b{display:block;font-size:14px;font-weight:640;word-break:break-all;
+    font-variant-numeric:tabular-nums;line-height:1.3}
+  .addrrow{display:flex;align-items:center;gap:8px;margin-top:9px}
+  .addrrow .btn.mini{flex:1}
+  /* 端口与 IP 同行：IP 大字，端口做成蓝色小 chip 跟在后面 */
+  .addrrowline{display:flex;align-items:baseline;gap:6px;background:rgba(0,0,0,.26);
+    border:1px solid rgba(255,255,255,.09);border-radius:var(--r-md);padding:9px 12px}
+  .addrrowline>b{flex:1;min-width:0;font-size:14.5px;font-weight:640;
+    font-variant-numeric:tabular-nums;word-break:break-all;line-height:1.3}
+  .pchip{font-size:12px;font-weight:600;color:#bcd0ff;background:rgba(91,140,255,.20);
+    border:1px solid rgba(91,140,255,.38);border-radius:999px;padding:2px 9px;flex:0 0 auto;
+    font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap}
+  .pchip b{font:inherit;font-weight:600}
+  .portrow{display:flex;align-items:center;gap:10px}
+  .portrow>b{flex:1;min-width:0;font-size:20px;font-weight:700;
+    font-variant-numeric:tabular-nums;letter-spacing:.5px}
+  /* 文件分组标题 */
+  .fgroup{display:flex;align-items:center;gap:7px;padding:12px 2px 6px;
+    font-size:11.5px;color:var(--dim);border-bottom:1px solid rgba(255,255,255,.06)}
+  .fgroup>b{font-weight:600;color:#a9b8c9}
+  .tag{font-size:10.5px;padding:2px 8px;border-radius:999px;flex:0 0 auto;font-weight:600}
+  .tag.lan{background:rgba(70,224,138,.20);border:1px solid rgba(70,224,138,.42);color:#a9ffcf}
+  .tag.local{background:rgba(255,255,255,.10);border:1px solid var(--stroke);color:var(--dim)}
+  .tag.port{background:rgba(91,140,255,.18);border:1px solid rgba(91,140,255,.40);color:#bcd0ff}
+  .hint{color:var(--dim);font-size:12px;text-align:center;margin:16px 0 0;line-height:1.7}
+  .banner{background:rgba(255,178,80,.16);border:1px solid rgba(255,178,80,.35);color:#ffd7a8;
+    border-radius:var(--r-md);padding:12px 14px;font-size:13px;margin-bottom:14px;display:none}
+
+  /* 文件管理器 */
+  .pathbar{display:flex;align-items:center;gap:8px;padding:10px 12px;margin-bottom:12px}
+  .pathinput{flex:1;min-width:0;font-size:12.5px;padding:9px 11px;border-radius:var(--r-sm);
+    background:rgba(0,0,0,.30);border:1px solid rgba(255,255,255,.10);color:var(--txt)}
+  .fhead{padding:10px 2px 7px;font-size:11.5px;color:var(--dim);border-bottom:1px solid rgba(255,255,255,.06)}
+  .crumb{flex:1;min-width:0;font-size:13px;color:var(--dim);overflow-x:auto;white-space:nowrap;
+    padding:4px 2px;scrollbar-width:none}
+  .crumb::-webkit-scrollbar{display:none}
+  .crumb b{color:var(--txt);font-weight:600}
+  .crumb i{font-style:normal;color:#5e6b7d;margin:0 3px}
+  .flist{padding:0}
+  .fitem{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid rgba(255,255,255,.06)}
+  .fitem:last-child{border-bottom:0}
+  .ficon{width:38px;height:38px;flex:0 0 auto;border-radius:var(--r-sm);display:grid;place-items:center;
+    background:rgba(255,255,255,.08);font-size:17px}
+  .ficon.dir{background:rgba(91,140,255,.20)}
+  .ficon.img{background:rgba(70,224,138,.18)}
+  .ficon.txt{background:rgba(255,255,255,.10)}
+  .ficon.lnk{background:rgba(168,85,247,.18)}
+  .finfo{flex:1;min-width:0}
+  .fname{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fmeta{font-size:11px;color:var(--dim);margin-top:2px}
+  .fmore{border:0;background:transparent;color:var(--dim);font-size:20px;padding:4px 8px;line-height:1}
+  .empty{text-align:center;color:var(--dim);font-size:13px;padding:34px 0}
+
+  /* 修改密码表单 */
+  .pwform{flex:1 1 auto;min-height:0;overflow:auto;padding:2px 0 4px}
+  .pwlabel{display:block;font-size:12px;color:var(--dim);margin:10px 0 6px}
+  .pwlabel:first-child{margin-top:0}
+  .pwhint{font-size:11.5px;color:var(--dim);line-height:1.6;margin-top:10px}
+  .pwhint code{background:rgba(255,255,255,.09);border-radius:5px;padding:1px 5px;
+    font-size:11px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .pwshow{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dim);margin-top:12px}
+  .pwshow input{width:16px;height:16px;accent-color:var(--pri)}
+
+  /* 挂载点列表 */
+  .mlist{flex:1 1 auto;min-height:0;max-height:none;overflow:auto;margin:0 -4px}
+  .mitem{display:flex;align-items:flex-start;gap:10px;padding:9px 4px;
+    border-bottom:1px solid rgba(255,255,255,.06);font-size:12.5px}
+  .mitem:last-child{border-bottom:0}
+  .mpath{flex:1;min-width:0;word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:11.5px;line-height:1.45;color:#cfdae7}
+  .mtype{flex:0 0 auto;font-size:10px;padding:2px 7px;border-radius:999px;
+    border:1px solid var(--stroke);color:var(--dim);background:rgba(255,255,255,.06);margin-top:1px}
+
+  /* 底部弹层 */
+  .sheet{position:fixed;inset:0;z-index:60;display:none}
+  .sheet.on{display:block}
+  .sheet .mask{position:absolute;inset:0;background:rgba(0,0,0,.55);
+    -webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+  .sheet .panel{position:absolute;left:9px;right:9px;bottom:9px;
+    display:flex;flex-direction:column;
+    background:rgba(22,28,38,.93);-webkit-backdrop-filter:blur(34px) saturate(160%);
+    backdrop-filter:blur(34px) saturate(160%);
+    border:1px solid var(--stroke);border-radius:var(--r-xl);padding:16px;
+    max-height:90vh;overflow:hidden;box-shadow:0 -12px 48px rgba(0,0,0,.5)}
+  /* 文件弹层用固定高，让编辑框把剩余空间全占满 */
+  .sheet .panel.tall{height:90vh}
+  .sheet h3{margin:0 0 4px;font-size:16px;font-weight:650;word-break:break-all;flex:0 0 auto}
+  .sheet .sub{color:var(--dim);font-size:12px;margin-bottom:12px;flex:0 0 auto;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sheet .sheet-actions{display:grid;gap:8px;margin-top:10px;flex:0 0 auto}
+  /* 底部按钮统一横排一行，等分宽度 */
+  .sheet .sheet-actions.horiz{grid-auto-flow:column;grid-auto-columns:1fr;gap:7px}
+  .sheet .sheet-actions.horiz .btn{padding:13px 4px;font-size:13.5px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #sheet-view{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+  .editor{flex:1 1 auto;min-height:80px;width:100%;background:rgba(0,0,0,.42);color:#d8e2ee;
+    border:1px solid rgba(255,255,255,.1);border-radius:var(--r-md);padding:12px;
+    font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace;resize:none;
+    -webkit-overflow-scrolling:touch}
+  .editor[readonly]{background:rgba(0,0,0,.30);color:#c6d2e0}
+  .input{width:100%;background:rgba(0,0,0,.32);color:var(--txt);border:1px solid rgba(255,255,255,.12);
+    border-radius:var(--r-md);padding:12px 13px;font:inherit;font-size:14px}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);
+    background:rgba(30,38,50,.95);border:1px solid var(--stroke);color:var(--txt);
+    padding:11px 18px;border-radius:999px;font-size:13px;opacity:0;transition:.24s;
+    z-index:99;pointer-events:none;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+  [hidden]{display:none !important}
+</style>
+</head>
+<body>
+<div class="glow g1"></div>
+<div class="glow g2"></div>
+<div class="glow g3"></div>
+
+<div class="wrap">
+  <header>
+    <h1>ChrootLinux</h1>
+    <span class="badge" id="badge">检测中…</span>
+  </header>
+
+  <div class="banner" id="banner"></div>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="status">状态</button>
+    <button class="tab" data-tab="files">文件</button>
+  </nav>
+
+  <!-- ============ 状态页 ============ -->
+  <div id="page-status">
+    <section class="glass addrbox">
+      <div class="addrhead">
+        <span>连接地址</span>
+        <button class="btn mini" id="btn-refresh-ip" style="margin-left:auto">同步模块描述</button>
+      </div>
+
+      <div class="addrgrp" id="addr-lan" hidden>
+        <div class="addrname"><span class="tag lan">局域网</span><em>同一 Wi-Fi 下的设备用这个</em></div>
+        <div class="addrpair">
+          <div class="addrrowline">
+            <b id="lan-ip">—</b>
+            <button class="pchip" id="btn-copy-port" title="复制端口"><b id="port-v">—</b></button>
+          </div>
+        </div>
+        <div class="addrrow">
+          <button class="btn mini" id="btn-copy-lan">复制地址</button>
+          <button class="btn mini" id="btn-copy-lan-cmd">复制 ssh 命令</button>
+        </div>
+      </div>
+
+      <div class="addrgrp">
+        <div class="addrname"><span class="tag local">本机</span><em>手机上自己连自己</em></div>
+        <div class="addrpair">
+          <div class="addrrowline">
+            <b id="local-ip">—</b>
+            <button class="pchip" title="复制端口"><b id="port-v-alt">—</b></button>
+          </div>
+        </div>
+        <div class="addrrow">
+          <button class="btn mini" id="btn-copy-local">复制地址</button>
+          <button class="btn mini" id="btn-copy-local-cmd">复制 ssh 命令</button>
+        </div>
+      </div>
+
+    </section>
+
+    <section class="glass card">
+      <div class="row pwwrap"><span>用户名</span><b id="user">root</b><span class="rowbtns"><button class="btn mini" id="btn-copy-user">复制</button></span></div>
+      <div class="row pwwrap"><span>密码</span><b id="pw">—</b><span class="rowbtns"><button class="btn mini" id="btn-copy">复制</button><button class="btn mini" id="btn-pw-edit">修改</button></span></div>
+      <div class="row"><span>挂载点</span><b id="mnt">—</b><button class="btn mini" id="btn-mounts">查看</button></div>
+    </section>
+
+    <section class="actions">
+      <button class="btn primary" id="btn-toggle">启动</button>
+      <button class="btn" id="btn-restart">重启</button>
+    </section>
+
+    <section class="glass card" style="padding:14px 16px">
+      <div class="row" style="border:0;padding:0 0 10px">
+        <span style="flex:0 0 auto">SSH 日志</span>
+        <span id="log-state" style="margin-left:auto;color:var(--dim);font-size:11.5px">自动刷新</span>
+      </div>
+      <pre class="log" id="log">（等待日志…）</pre>
+    </section>
+  </div>
+
+  <!-- ============ 文件页 ============ -->
+  <div id="page-files" hidden>
+    <section class="glass pathbar">
+      <button class="btn mini" id="f-up">↑</button>
+      <input class="pathinput" id="f-path" spellcheck="false" autocapitalize="off" placeholder="/data/local/linux/ubuntu">
+      <button class="btn mini" id="f-refresh">⟳</button>
+    </section>
+
+    <section class="glass card" style="padding:0 14px">
+      <div class="fhead"><span id="f-count">—</span></div>
+      <div class="flist" id="flist"><div class="empty">加载中…</div></div>
+    </section>
+
+    <section class="actions">
+      <button class="btn" id="f-mkdir">新建目录</button>
+      <button class="btn" id="f-mkfile">新建文件</button>
+      <button class="btn" id="f-upload">上传文件</button>
+      <button class="btn" id="f-root">chroot 根</button>
+    </section>
+    <p class="hint">当前操作对象是宿主机路径（不是 chroot 内视角），root 权限，删除不可恢复</p>
+  </div>
+
+  <p class="hint" id="hint">状态每 5 秒自动刷新</p>
+</div>
+
+<!-- 文件操作弹层 -->
+<div class="sheet" id="sheet">
+  <div class="mask" id="sheet-mask"></div>
+  <div class="panel" id="sheet-panel">
+    <h3 id="sheet-title">—</h3>
+    <div class="sub" id="sheet-sub"></div>
+
+    <!-- 预览/编辑 -->
+    <div id="sheet-view">
+      <textarea class="editor" id="editor" spellcheck="false" readonly hidden></textarea>
+      <div class="sheet-actions horiz">
+        <button class="btn" id="btn-edit-toggle">编辑</button>
+        <button class="btn primary" id="btn-save" hidden>保存</button>
+      </div>
+    </div>
+
+    <!-- 重命名 -->
+    <div id="sheet-rename" hidden>
+      <input class="input" id="rename-input" placeholder="新名称">
+      <div class="sheet-actions">
+        <button class="btn primary" id="btn-rename-ok">确定重命名</button>
+      </div>
+    </div>
+
+    <!-- 新建目录 -->
+    <div id="sheet-mkdir" hidden>
+      <input class="input" id="mkdir-input" placeholder="目录名">
+      <div class="sheet-actions">
+        <button class="btn primary" id="btn-mkdir-ok">创建</button>
+      </div>
+    </div>
+
+    <div class="sheet-actions horiz">
+      <button class="btn" id="btn-rename">重命名</button>
+      <button class="btn" id="btn-export">导出</button>
+      <button class="btn danger" id="btn-delete">删除</button>
+      <button class="btn" id="sheet-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 修改密码弹层 -->
+<div class="sheet" id="psheet">
+  <div class="mask" id="psheet-mask"></div>
+  <div class="panel" id="psheet-panel">
+    <h3>修改 SSH 密码</h3>
+    <div class="sub" id="psheet-sub">用户名固定 root</div>
+
+    <div class="pwform">
+      <label class="pwlabel">新密码</label>
+      <input class="input" id="pw-new" type="password" spellcheck="false" autocapitalize="off" autocomplete="new-password" placeholder="8-64 位">
+      <label class="pwlabel">确认新密码</label>
+      <input class="input" id="pw-new2" type="password" spellcheck="false" autocapitalize="off" autocomplete="new-password" placeholder="再输一次">
+      <div class="pwhint">允许字母、数字和 <code>._@#%+*=!-</code>；改完 SSH 立即用新密码登录，无需重启</div>
+      <label class="pwshow"><input type="checkbox" id="pw-show"> 显示密码</label>
+    </div>
+
+    <div class="sheet-actions horiz">
+      <button class="btn primary" id="btn-pw-ok">确认修改</button>
+      <button class="btn" id="psheet-close">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 挂载点弹层 -->
+<div class="sheet" id="msheet">
+  <div class="mask" id="msheet-mask"></div>
+  <div class="panel">
+    <h3>挂载点</h3>
+    <div class="sub" id="msheet-sub">—</div>
+    <div class="mlist" id="mlist"><div class="empty">加载中…</div></div>
+    <div class="sheet-actions">
+      <button class="btn" id="msheet-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="file-picker" multiple hidden>
+<div class="toast" id="toast"></div>
+<script>
+(function () {
+  "use strict";
+  var M = "/data/adb/modules/ChrootLinux";
+  var CUR = "/data/local/linux/ubuntu";
+  var ksu = window.ksu || null;
+  var busy = false;
+  var ctxFile = null;
+
+  /* ---------- KSU 接口兼容 ---------- */
+  async function sh(cmd) {
+    if (ksu && typeof ksu.exec === "function") {
+      try {
+        var r = await ksu.exec(cmd);
+        if (typeof r === "string") return r;
+        if (r && typeof r.stdout === "string") return r.stdout;
+        return "";
+      } catch (e) { return "ERR:" + e; }
+    }
+    if (typeof window.exec === "function") {
+      return await new Promise(function (res) {
+        try { window.exec(cmd, {}, function (c, out) { res(out || ""); }); }
+        catch (e) { res("ERR:" + e); }
+      });
+    }
+    return null;
+  }
+
+  /* 吐司只弹一个：优先用 KSU 系统原生 toast（和系统风格一致），
+     只有拿不到 ksu.toast 时才回退到页面内浮层，避免两条叠在一起。 */
+  var toastTimer = null;
+  function toast(msg) {
+    try {
+      if (ksu && typeof ksu.toast === "function") { ksu.toast(msg); return; }
+    } catch (e) {}
+    var t = document.getElementById("toast");
+    if (!t) return;
+    t.textContent = msg; t.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("on"); }, 1900);
+  }
+
+  function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+  function el(id) { return document.getElementById(id); }
+  /* ksu.exec 只回传最后一行：脚本以 WEBUI_B64=1 输出整段 base64，这里解码回多行 */
+  function b64utf8(b64) {
+    var s = String(b64 || "").replace(/\s+/g, "");
+    if (!s) return "";
+    try {
+      var bin = atob(s);
+      var by = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) by[i] = bin.charCodeAt(i);
+      return new TextDecoder("utf-8", { fatal: false }).decode(by);
+    } catch (e) { return ""; }
+  }
+  /* 解码脚本输出：正常情况下是 base64；万一环境不同导致没编码，回退当明文用 */
+  function decodeOut(raw, mustHave) {
+    var t = b64utf8(raw);
+    if (mustHave && t.indexOf(mustHave) < 0) t = String(raw || "").replace(/\r/g, "");
+    else if (!t) t = String(raw || "").replace(/\r/g, "");
+    return t;
+  }
+  function splitRows(txt) {
+    return String(txt || "").replace(/\r/g, "").split("\n").filter(function (x) { return x.length > 0; });
+  }
+  function kv(txt) {
+    var o = {};
+    splitRows(txt).forEach(function (l) {
+      var i = l.indexOf("=");
+      if (i > 0) o[l.slice(0, i)] = l.slice(i + 1);
+    });
+    return o;
+  }
+  function fmtSize(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
+    return (n / 1073741824).toFixed(2) + " GB";
+  }
+
+  /* ---- 辅助脚本：多行内联 shell 在 KSU exec 下容易被截断，统一改成脚本调用 ---- */
+  /* 脚本一律带 WEBUI_B64=1，输出单行 base64；|| 后面是安装中目录变成 modules_update 的兜底 */
+  function scriptCall(name, arg) {
+    var U = "/data/adb/modules_update/ChrootLinux";
+    var extra = arg ? (" " + q(arg)) : "";
+    /* 参数必须写在每个分支自己的命令后面；放到 fi 后面会变成 shell 语法错误 */
+    return "if [ -f " + M + "/" + name + " ]; then WEBUI_B64=1 sh " + M + "/" + name + extra + " 2>/dev/null"
+         + "; else WEBUI_B64=1 sh " + U + "/" + name + extra + " 2>/dev/null; fi";
+  }
+
+  async function refreshDesc(manual) {
+    var raw = await sh(scriptCall("webui-desc.sh"));
+    if (raw === null) { if (manual) toast("无 KSU 接口"); return null; }
+    var out = decodeOut(raw, "DESC=");
+    var m = /^DESC=(.+)$/m.exec(out);
+    if (manual) toast(m ? "已同步到模块描述：" + m[1].trim() : "写入失败");
+    return m;
+  }
+  el("btn-refresh-ip").onclick = function () { refreshDesc(true); };
+
+  function setBusy(b) {
+    busy = b;
+    ["btn-toggle", "btn-restart"].forEach(function (k) { el(k).disabled = b; });
+  }
+
+  async function refresh() {
+    var out = await sh(scriptCall("webui-status.sh"));
+    if (out === null) {
+      el("banner").style.display = "block";
+      el("banner").textContent = "未检测到 KernelSU WebUI 接口。请在 KernelSU 管理器里打开本模块的 WebUI。";
+      el("hint").textContent = "Magisk 不支持 WebUI，请用 /sdcard/start-chroot-linux-ubuntu.sh";
+      return;
+    }
+    var s = kv(decodeOut(out, "RUN="));
+    var running = s.RUN === "1";
+    var b = el("badge");
+    b.textContent = running ? "运行中" : "已停止";
+    b.className = "badge " + (running ? "on" : "off");
+
+    var port = s.PORT || "?";
+    var lan = (s.LAN || "").trim();
+
+    /* 端口只显示一份（两个地址共用），IP 独占一行卡片不会折行 */
+    el("local-ip").textContent = "127.0.0.1";
+    el("local-ip").dataset.ip = "127.0.0.1";
+    if (lan) {
+      el("lan-ip").textContent = lan;
+      el("lan-ip").dataset.ip = lan;
+      el("addr-lan").hidden = false;
+    } else {
+      el("lan-ip").textContent = "—";
+      el("lan-ip").dataset.ip = "";
+      el("addr-lan").hidden = true;
+    }
+    el("port-v").textContent = port;
+    el("port-v").dataset.port = port;
+    el("port-v-alt").textContent = port;
+    el("pw").textContent = s.PW || "—";
+    el("pw").dataset.pw = s.PW || "";
+    el("user").textContent = s.USER || "root";
+    el("user").dataset.user = s.USER || "root";
+    el("mnt").textContent = (s.MNT || "0") + (running ? " 个挂载点" : "（应为 0）");
+    el("btn-mounts").hidden = !running;
+
+    var tg = el("btn-toggle");
+    tg.textContent = running ? "停止" : "启动";
+    tg.className = "btn " + (running ? "danger" : "primary");
+    tg.dataset.running = running ? "1" : "0";
+
+    el("hint").textContent = running
+      ? ("ssh root@" + (lan || "127.0.0.1") + " -p " + port)
+      : "已停止，点「启动」拉起 chroot";
+  }
+
+  function copyText(v, okMsg) {
+    if (!v) return toast("没有内容可复制");
+    try {
+      navigator.clipboard.writeText(v).then(function () { toast(okMsg); },
+        function () { toast("复制失败，请长按选择"); });
+    } catch (e) { toast("复制失败，请长按选择"); }
+  }
+  el("btn-copy").onclick = function () { copyText(el("pw").dataset.pw, "密码已复制"); };
+  el("btn-copy-user").onclick = function () { copyText(el("user").dataset.user, "用户名已复制"); };
+
+  function portNow() { return el("port-v").dataset.port || ""; }
+  function addrOf(side) {
+    var ip = el(side + "-ip").dataset.ip || "";
+    var pt = portNow();
+    if (!ip || !pt || pt === "?") return "";
+    return ip + ":" + pt;
+  }
+  el("btn-copy-port").onclick = function () {
+    var p = portNow();
+    copyText(p && p !== "?" ? p : "", p && p !== "?" ? "已复制端口 " + p : "端口未就绪");
+  };
+  el("btn-copy-local").onclick = function () {
+    var a = addrOf("local");
+    copyText(a, a ? "已复制 " + a : "地址未就绪");
+  };
+  el("btn-copy-lan").onclick = function () {
+    var a = addrOf("lan");
+    copyText(a, a ? "已复制 " + a : "地址未就绪");
+  };
+  function sshCmd(side) {
+    var a = addrOf(side);
+    if (!a) return "";
+    var u = el("user").dataset.user || "root";
+    return "ssh " + u + "@" + el(side + "-ip").dataset.ip + " -p " + portNow();
+  }
+  el("btn-copy-local-cmd").onclick = function () {
+    var c = sshCmd("local");
+    copyText(c, c ? "已复制：" + c : "地址未就绪");
+  };
+  el("btn-copy-lan-cmd").onclick = function () {
+    var c = sshCmd("lan");
+    copyText(c, c ? "已复制：" + c : "地址未就绪");
+  };
+
+  /* ---------- 修改密码弹层 ---------- */
+  function closePw() { el("psheet").classList.remove("on"); }
+  el("psheet-close").onclick = closePw;
+  el("psheet-mask").onclick = closePw;
+  el("pw-show").onchange = function () {
+    var t = el("pw-show").checked ? "text" : "password";
+    el("pw-new").type = t; el("pw-new2").type = t;
+  };
+
+  el("btn-pw-edit").onclick = function () {
+    el("pw-new").value = ""; el("pw-new2").value = "";
+    el("pw-show").checked = false;
+    el("pw-new").type = "password"; el("pw-new2").type = "password";
+    el("psheet-sub").textContent = "用户名固定 root";
+    el("psheet").classList.add("on");
+    setTimeout(function () { el("pw-new").focus(); }, 140);
+  };
+
+  el("btn-pw-ok").onclick = async function () {
+    var a = el("pw-new").value, b = el("pw-new2").value;
+    if (a.length < 8) return toast("密码至少 8 位");
+    if (a.length > 64) return toast("密码最多 64 位");
+    if (!/^[A-Za-z0-9._@#%+*=!\-]+$/.test(a)) return toast("含有不允许的字符");
+    if (a !== b) return toast("两次输入不一致");
+    if (!confirm("确定把 SSH 密码改成新密码？改完立即生效")) return;
+
+    var btn = el("btn-pw-ok");
+    btn.disabled = true; btn.textContent = "修改中…";
+    el("psheet-sub").textContent = "正在写入…";
+    try {
+      var raw = await sh(scriptCall("webui-account.sh", a));
+      if (raw === null) { toast("无 KSU 接口"); return; }
+      var out = decodeOut(raw, "OK=");
+      var r = kv(out);
+      if (r.OK === "1") {
+        closePw();
+        toast("密码已修改，已同步模块描述");
+        /* 状态里的密码是隐藏的，刷新后取新值 */
+        await refresh();
+      } else {
+        var msg = (r.ERR || "未知错误").trim();
+        el("psheet-sub").textContent = "失败：" + msg;
+        toast("修改失败：" + msg);
+      }
+    } finally {
+      btn.disabled = false; btn.textContent = "确认修改";
+    }
+  };
+
+  /* ---------- 挂载点弹层 ---------- */
+  function closeMounts() { el("msheet").classList.remove("on"); }
+  el("msheet-close").onclick = closeMounts;
+  el("msheet-mask").onclick = closeMounts;
+
+  el("btn-mounts").onclick = async function () {
+    el("msheet").classList.add("on");
+    el("msheet-sub").textContent = "读取中…";
+    el("mlist").innerHTML = '<div class="empty">加载中…</div>';
+    var raw = await sh(scriptCall("webui-mounts.sh"));
+    if (raw === null) { el("mlist").innerHTML = '<div class="empty">无 KSU 接口</div>'; return; }
+    var out = b64utf8(raw);
+    if (!out) out = String(raw || "").replace(/\r/g, "");
+    var lines = splitRows(out);
+    var cnt = 0, items = [];
+    lines.forEach(function (l) {
+      if (l.indexOf("COUNT=") === 0) { cnt = l.slice(6) || "0"; return; }
+      var p = l.split("|");
+      if (p.length < 3) return;
+      items.push({ path: p.slice(0, p.length - 2).join("|"), type: p[p.length - 2], dev: p[p.length - 1] });
+    });
+    el("msheet-sub").textContent = "共 " + (cnt || items.length) + " 个";
+    if (!items.length) { el("mlist").innerHTML = '<div class="empty">当前没有挂载点（chroot 未运行）</div>'; return; }
+    items.sort(function (a, b) { return a.path.localeCompare(b.path); });
+    el("mlist").innerHTML = "";
+    items.forEach(function (it) {
+      var d = document.createElement("div");
+      d.className = "mitem";
+      d.innerHTML = '<div class="mpath"></div><span class="mtype"></span>';
+      d.querySelector(".mpath").textContent = it.path;
+      d.querySelector(".mtype").textContent = it.type || "?";
+      d.onclick = function () { toast(it.path + "  ←  " + it.dev); };
+      el("mlist").appendChild(d);
+    });
+  };
+
+  async function doStart() {
+    toast("正在启动…");
+    await sh('setsid sh ' + M + '/start-chroot-linux-ubuntu.sh --no-shell </dev/null >/data/local/tmp/webui_start.log 2>&1 &');
+    await new Promise(function (r) { setTimeout(r, 10000); });
+    await refresh();
+    toast("启动完成");
+  }
+
+  async function doStop() {
+    if (!confirm("停止会终止 chroot 内所有进程（含 SSH 会话），继续？")) return false;
+    toast("正在停止…");
+    await sh('sh ' + M + '/stop-chroot-linux-ubuntu.sh 2>&1 | tail -6');
+    await new Promise(function (r) { setTimeout(r, 1500); });
+    await refresh();
+    toast("已停止");
+    return true;
+  }
+
+  el("btn-toggle").onclick = async function () {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (el("btn-toggle").dataset.running === "1") await doStop();
+      else await doStart();
+    } finally { setBusy(false); }
+  };
+
+  el("btn-restart").onclick = async function () {
+    if (busy) return;
+    if (!confirm("重启会先停止再启动，SSH 会断开几秒，继续？")) return;
+    setBusy(true);
+    try {
+      await sh('sh ' + M + '/stop-chroot-linux-ubuntu.sh >/dev/null 2>&1');
+      await new Promise(function (r) { setTimeout(r, 1500); });
+      await doStart();
+      toast("重启完成");
+    } finally { setBusy(false); }
+  };
+
+  var logTimer = null, logLast = null;
+  async function logTick() {
+    var pre = el("log");
+    if (el("page-status").hidden) { el("log-state").textContent = "已暂停（不在状态页）"; return; }
+    var raw = await sh(scriptCall("webui-log.sh"));
+    if (raw === null) { el("log-state").textContent = "无 KSU 接口"; return; }
+    var txt = b64utf8(raw);
+    if (!txt) txt = String(raw || "");
+    txt = txt.replace(/\r/g, "");
+    if (!txt.trim()) txt = "（暂无 sshd.log）";
+    el("log-state").textContent = "自动刷新 " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    if (txt === logLast) return;
+    var stick = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 32;
+    logLast = txt;
+    pre.textContent = txt;
+    if (stick) pre.scrollTop = pre.scrollHeight;
+  }
+  function logStart() {
+    if (logTimer) return;
+    logTick();
+    logTimer = setInterval(logTick, 3000);
+  }
+
+  /* ---------- 标签切换 ---------- */
+  document.querySelectorAll(".tab").forEach(function (t) {
+    t.onclick = function () {
+      document.querySelectorAll(".tab").forEach(function (x) { x.classList.remove("active"); });
+      t.classList.add("active");
+      var k = t.dataset.tab;
+      el("page-status").hidden = k !== "status";
+      el("page-files").hidden = k !== "files";
+      el("hint").textContent = k === "files" ? "文件管理为 root 权限，谨慎操作" : "状态每 5 秒自动刷新";
+      if (k === "files") loadDir(CUR); else logStart();
+    };
+  });
+
+  /* ---------- 文件管理器 ---------- */
+  function iconOf(name, isDir, isLink) {
+    if (isDir) return { cls: "dir", ch: "📁" };
+    if (isLink) return { cls: "lnk", ch: "🔗" };
+    var ext = (name.split(".").pop() || "").toLowerCase();
+    if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico"].indexOf(ext) >= 0)
+      return { cls: "img", ch: "🖼" };
+    if (["txt", "md", "json", "js", "ts", "sh", "py", "c", "h", "cpp", "go", "rs",
+         "conf", "ini", "yml", "yaml", "xml", "html", "css", "log", "toml"].indexOf(ext) >= 0)
+      return { cls: "txt", ch: "📄" };
+    return { cls: "", ch: "📦" };
+  }
+
+  async function loadDir(path) {
+    CUR = path;
+    el("f-path").value = path;
+    el("flist").innerHTML = '<div class="empty">加载中…</div>';
+    var raw = await sh(scriptCall("webui-ls.sh", path));
+    if (raw === null) { el("flist").innerHTML = '<div class="empty">无 KSU 接口</div>'; return; }
+    var out = b64utf8(raw);
+    if (!out) out = String(raw || "").replace(/\r/g, "");
+    var em = /^ERR=(.*)$/m.exec(out);
+    if (em) {
+      el("f-count").textContent = "—";
+      el("flist").innerHTML = '<div class="empty"></div>';
+      el("flist").querySelector(".empty").textContent = em[1];
+      return;
+    }
+    var rows = [];
+    splitRows(out).forEach(function (line) {
+      if (!line) return;
+      var p = line.split("|");
+      if (p.length < 4) return;
+      /* stat 的 %n 是完整路径，名字取最后一段 */
+      var full = p.slice(3).join("|");
+      var nm = full.slice(full.lastIndexOf("/") + 1);
+      rows.push({
+        perms: p[0], size: p[1], time: (p[2] || "").slice(0, 16),
+        name: nm || full,
+        path: full,
+        dir: p[0].charAt(0) === "d",
+        link: p[0].charAt(0) === "l"
+      });
+    });
+    rows.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var dirs = rows.filter(function (r) { return r.dir; });
+    var files = rows.filter(function (r) { return !r.dir; });
+
+    el("f-count").textContent = dirs.length + " 个文件夹 · " + files.length + " 个文件";
+    if (!rows.length) { el("flist").innerHTML = '<div class="empty">空目录</div>'; return; }
+
+    el("flist").innerHTML = "";
+
+    function addGroup(title, list) {
+      if (!list.length) return;
+      var g = document.createElement("div");
+      g.className = "fgroup";
+      g.innerHTML = '<b></b>';
+      g.querySelector("b").textContent = title + " （" + list.length + "）";
+      el("flist").appendChild(g);
+
+      list.forEach(function (r) {
+        var ic = iconOf(r.name, r.dir, r.link);
+        var d = document.createElement("div");
+        d.className = "fitem";
+        d.innerHTML = '<div class="ficon ' + ic.cls + '">' + ic.ch + "</div>"
+          + '<div class="finfo"><div class="fname"></div><div class="fmeta">'
+          + (r.dir ? "文件夹" : (r.link ? "链接" : fmtSize(r.size))) + " · " + r.time + "</div></div>"
+          + '<button class="fmore">⋯</button>';
+        d.querySelector(".fname").textContent = r.name;
+        d.querySelector(".finfo").onclick = function () {
+          if (r.dir) loadDir(r.path); else openSheet(r);
+        };
+        d.querySelector(".fmore").onclick = function (ev) {
+          ev.stopPropagation();
+          openSheet(r);
+        };
+        el("flist").appendChild(d);
+      });
+    }
+
+    /* 文件夹在前、文件在后，各自带分组标题，避免文件被长列表淹没 */
+    addGroup("文件夹", dirs);
+    addGroup("文件", files);
+  }
+
+  el("f-up").onclick = function () {
+    if (CUR === "/" ) return;
+    var i = CUR.lastIndexOf("/");
+    loadDir(i <= 0 ? "/" : CUR.slice(0, i));
+  };
+  el("f-refresh").onclick = function () { loadDir(CUR); };
+  el("f-root").onclick = function () { loadDir("/data/local/linux/ubuntu"); };
+  el("f-path").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); var v = el("f-path").value.trim(); if (v) loadDir(v); }
+  });
+
+  /* ---------- 弹层 ---------- */
+  var sheetMode = "";
+  function openSheet(r) {
+    ctxFile = r;
+    el("sheet-title").textContent = r.name;
+    el("sheet-sub").textContent = (r.dir ? "目录" : fmtSize(r.size)) + " · " + r.perms + " · " + r.time;
+    el("sheet-view").hidden = r.dir;
+    el("sheet-rename").hidden = true;
+    el("sheet-mkdir").hidden = true;
+    /* 打开就显示内容（只读），不用先点“编辑”才看得到；
+       只有文件的预览需要拉高弹层，目录/重命名/新建保持自适应高度 */
+    el("sheet-panel").classList.remove("tall");
+    if (!r.dir) el("sheet-panel").classList.add("tall");
+    el("editor").hidden = r.dir;
+    el("editor").readOnly = true;
+    el("btn-save").hidden = true;
+    el("btn-edit-toggle").hidden = r.dir;
+    el("btn-delete").hidden = false;
+    el("btn-rename").hidden = false;
+    if (!r.dir) previewFile(r);
+    el("sheet").classList.add("on");
+  }
+
+  function closeSheet() { el("sheet").classList.remove("on"); ctxFile = null; }
+  el("sheet-close").onclick = closeSheet;
+  el("sheet-mask").onclick = closeSheet;
+
+  async function previewFile(r) {
+    var ed = el("editor");
+    ed.value = "读取中…";
+    var out = await sh('head -c 65536 ' + q(r.path) + ' 2>/dev/null | base64 | tr -d "\\n"');
+    if (out === null) { ed.value = "无 KSU 接口"; return; }
+    try {
+      var bin = atob((out || "").trim());
+      if (bin.indexOf("\u0000") >= 0) { ed.value = "（二进制文件，不支持文本预览）"; return; }
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var txt = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+      ed.value = txt;
+    } catch (e) { ed.value = "（读取失败：" + e + "）"; }
+  }
+
+  el("btn-edit-toggle").onclick = function () {
+    var ed = el("editor");
+    ed.hidden = false;
+    ed.readOnly = false;
+    el("btn-save").hidden = false;
+    el("btn-edit-toggle").hidden = true;
+    ed.focus();
+    toast("已进入编辑模式");
+  };
+
+  el("btn-save").onclick = async function () {
+    if (!ctxFile) return;
+    var txt = el("editor").value;
+    if (txt.length > 8000) return toast("文件过大（>8KB），请用其他方式编辑");
+    var b64;
+    try {
+      var bytes = new TextEncoder().encode(txt);
+      var bin = "";
+      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      b64 = btoa(bin);
+    } catch (e) { return toast("编码失败"); }
+    toast("保存中…");
+    var out = await sh("printf '%s' " + q(b64) + " | base64 -d > " + q(ctxFile.path) + " && echo OK");
+    if ((out || "").indexOf("OK") >= 0) {
+      toast("已保存");
+      el("editor").readOnly = true;
+      el("btn-save").hidden = true;
+      el("btn-edit-toggle").hidden = false;
+      loadDir(CUR);
+    } else toast("保存失败");
+  };
+
+  el("btn-rename").onclick = function () {
+    if (!ctxFile) return;
+    el("sheet-view").hidden = true;
+    el("sheet-mkdir").hidden = true;
+    el("sheet-rename").hidden = false;
+    el("sheet-panel").classList.remove("tall");
+    el("rename-input").value = ctxFile.name;
+    el("btn-delete").hidden = true;
+    setTimeout(function () { el("rename-input").focus(); }, 120);
+  };
+
+  el("btn-rename-ok").onclick = async function () {
+    if (!ctxFile) return;
+    var n = el("rename-input").value.trim();
+    if (!n) return toast("请输入名称");
+    var dir = CUR === "/" ? "" : CUR;
+    await sh("mv " + q(ctxFile.path) + " " + q(dir + "/" + n));
+    toast("已重命名");
+    closeSheet();
+    loadDir(CUR);
+  };
+
+  el("btn-export").onclick = async function () {
+    if (!ctxFile) return;
+    var dest = "/storage/emulated/0/Download/" + ctxFile.name;
+    var out = await sh("mkdir -p /storage/emulated/0/Download; cp -rf " + q(ctxFile.path) + " " + q(dest) + " 2>&1 && echo OK");
+    if ((out || "").indexOf("OK") >= 0) toast("已导出到 Download/" + ctxFile.name);
+    else toast("导出失败：" + (out || "").slice(0, 80));
+  };
+
+  el("btn-delete").onclick = async function () {
+    if (!ctxFile) return;
+    if (!confirm("确定删除？\n" + ctxFile.path + "\n删除不可恢复")) return;
+    await sh("rm -rf " + q(ctxFile.path));
+    toast("已删除");
+    closeSheet();
+    loadDir(CUR);
+  };
+
+  var mkMode = "dir";
+  el("f-mkfile").onclick = function () {
+    mkMode = "file";
+    ctxFile = null;
+    el("sheet-title").textContent = "新建文件";
+    el("sheet-sub").textContent = "位置：" + CUR;
+    el("sheet-panel").classList.remove("tall");
+    el("sheet-view").hidden = true;
+    el("sheet-rename").hidden = true;
+    el("sheet-mkdir").hidden = false;
+    el("btn-delete").hidden = true;
+    el("btn-rename").hidden = true;
+    el("mkdir-input").value = "";
+    el("sheet").classList.add("on");
+    setTimeout(function () { el("mkdir-input").focus(); }, 120);
+  };
+
+  el("f-mkdir").onclick = function () {
+    mkMode = "dir";
+    ctxFile = null;
+    el("sheet-title").textContent = "新建目录";
+    el("sheet-sub").textContent = "位置：" + CUR;
+    el("sheet-panel").classList.remove("tall");
+    el("sheet-view").hidden = true;
+    el("sheet-rename").hidden = true;
+    el("sheet-mkdir").hidden = false;
+    el("btn-delete").hidden = true;
+    el("mkdir-input").value = "";
+    el("sheet").classList.add("on");
+    setTimeout(function () { el("mkdir-input").focus(); }, 120);
+  };
+
+  el("btn-mkdir-ok").onclick = async function () {
+    var n = el("mkdir-input").value.trim();
+    if (!n) return toast("请输入名称");
+    var full = (CUR === "/" ? "" : CUR) + "/" + n;
+    if (mkMode === "file") await sh(": > " + q(full));
+    else await sh("mkdir -p " + q(full));
+    toast(mkMode === "file" ? "已创建文件" : "已创建目录");
+    closeSheet();
+    loadDir(CUR);
+  };
+
+  /* ---------- 上传 ---------- */
+  el("f-upload").onclick = function () { el("file-picker").click(); };
+
+  el("file-picker").onchange = async function (e) {
+    var files = Array.prototype.slice.call(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (f.size > 524288) { toast(f.name + " 超过 512KB，跳过"); continue; }
+      toast("上传 " + f.name + " …");
+      var buf = await f.arrayBuffer();
+      var bytes = new Uint8Array(buf);
+      var bin = "";
+      for (var j = 0; j < bytes.length; j += 8192) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 8192));
+      }
+      var b64 = btoa(bin);
+      var out = await sh("printf '%s' " + q(b64) + " | base64 -d > " + q((CUR === "/" ? "" : CUR) + "/" + f.name) + " && echo OK");
+      if ((out || "").indexOf("OK") < 0) toast(f.name + " 写入失败");
+    }
+    toast("上传完成");
+    loadDir(CUR);
+  };
+
+  /* 重命名入口：长按文件名 */
+  document.addEventListener("contextmenu", function (e) {
+    var item = e.target.closest && e.target.closest(".fitem");
+    if (!item) return;
+    e.preventDefault();
+  });
+
+  refresh();
+  logStart();
+  setInterval(refresh, 5000);
+})();
+</script>
+</body>
+</html>

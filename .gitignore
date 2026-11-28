@@ -1,0 +1,8 @@
+*.bak
+*.bak[0-9]
+*.bak-before-*
+*.ios-bak
+*.zip
+*.pyc
+__pycache__/
+.DS_Store

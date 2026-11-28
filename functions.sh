@@ -1,0 +1,793 @@
+#!/system/bin/sh
+#公共函数库 - 所有脚本共用
+
+#日志函数
+bllog() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $1"
+}
+
+#检测root方式并返回名称
+detect_root() {
+    if [ -f "/data/adb/magisk" ]; then
+        echo "Magisk"
+    elif [ -f "/data/adb/ksud" ]; then
+        echo "KernelSU"
+    elif [ -d "/data/adb/ap" ] || [ -f "/data/adb/ap" ]; then
+        echo "APatch"
+    else
+        echo "unknown"
+    fi
+}
+
+#检测并设置正确的busybox路径
+detect_busybox() {
+    if [ -f "/data/adb/magisk/busybox" ]; then
+        echo "/data/adb/magisk/busybox"
+    elif [ -f "/data/adb/ksu/bin/busybox" ]; then
+        echo "/data/adb/ksu/bin/busybox"
+    elif [ -f "/data/adb/ap/bin/busybox" ]; then
+        ASH_STANDALONE=1
+        echo "/data/adb/ap/bin/busybox"
+    else
+        # 尝试系统 PATH 中的 busybox
+        local sys_bb=$(command -v busybox 2>/dev/null)
+        if [ -n "$sys_bb" ] && [ -x "$sys_bb" ]; then
+            echo "$sys_bb"
+        else
+            echo ""
+        fi
+    fi
+}
+
+#检查root权限
+f_checkforroot() {
+    if [ "$(id -u)" -ne 0 ]; then
+        bllog "[-] 警告: 当前不是root用户"
+    fi
+}
+
+#挂载sdcard
+mount_sdcard() {
+    _is_mounted "$mnt/sdcard" && return 0
+
+    for sdcard in \
+        /data/media/0 \
+        /storage/emulated/0 \
+        /sdcard \
+        /storage/emulated/legacy \
+        /storage/sdcard0 \
+        /mnt/user/0 \
+        /mnt/runtime/full/emulated/0
+    do
+        if [ -d "$sdcard" ]; then
+            [ ! -d "$mnt/sdcard" ] && mkdir -p "$mnt/sdcard"
+            $busybox mount -o bind "$sdcard" "$mnt/sdcard" && bllog "[+] mounted sdcard from $sdcard" && return 0
+        fi
+    done
+
+    bllog "[-] 未找到可用的sdcard路径"
+    return 1
+}
+
+# 通用重试函数（指数退避）
+_retry_with_backoff() {
+    local desc="$1"
+    shift
+    local retries=3
+    local delay=2
+    local i=0
+    while [ $i -lt $retries ]; do
+        "$@" && return 0
+        i=$((i + 1))
+        if [ $i -lt $retries ]; then
+            bllog "[*] ${desc}失败，${delay}秒后重试 ($i/$retries)..."
+            sleep $delay
+            delay=$((delay * 2))
+        fi
+    done
+    bllog "[-] ${desc}失败，已重试${retries}次"
+    return 1
+}
+
+#带重试的sdcard挂载（指数退避）
+mount_sdcard_retry() {
+    _retry_with_backoff "sdcard挂载" mount_sdcard
+}
+
+#挂载外部SD卡
+mount_external_sd() {
+    _is_mounted "$mnt/external_sd" && return 0
+
+    for external_sd in \
+        /storage/extSdCard \
+        /storage/sdcard1 \
+        /storage/external_sd \
+        /external_sd
+    do
+        if [ -d "$external_sd" ]; then
+            [ ! -d "$mnt/external_sd" ] && mkdir -p "$mnt/external_sd"
+            $busybox mount -o bind "$external_sd" "$mnt/external_sd" && bllog "[+] mounted external_sd from $external_sd" && return 0
+        fi
+    done
+
+    bllog "[-] 未找到可用的外部SD卡"
+    return 1
+}
+
+#挂载USB磁盘
+mount_usbdisk() {
+    _is_mounted "$mnt/mnt/usbdisk" && return 0
+
+    for usbdisk in /storage/usb*; do
+        if [ -d "$usbdisk" ]; then
+            [ ! -d "$mnt/mnt/usbdisk" ] && mkdir -p "$mnt/mnt/usbdisk"
+            $busybox mount -o bind "$usbdisk" "$mnt/mnt/usbdisk" && bllog "[+] mounted usbdisk from $usbdisk" && return 0
+        fi
+    done
+
+    bllog "[-] 未找到USB磁盘"
+    return 1
+}
+
+#挂载外部存储
+mount_external_storage() {
+    external_sd_mounted=false
+    usbdisk_mounted=false
+    mount_external_sd && external_sd_mounted=true
+    mount_usbdisk && usbdisk_mounted=true
+
+    for storage in /storage/*-*; do
+        $external_sd_mounted && $usbdisk_mounted && return
+        if [ -d "$storage" ]; then
+            if ! $external_sd_mounted; then
+                $busybox mount -o bind "$storage" "$mnt/external_sd" && external_sd_mounted=true
+            elif ! $usbdisk_mounted; then
+                $busybox mount -o bind "$storage" "$mnt/usbdisk" && usbdisk_mounted=true
+            fi
+        fi
+    done
+}
+
+#挂载/storage/emulated/0到chroot
+mount_emulated_storage() {
+    _is_mounted "$mnt/storage/emulated/0" && return 0
+    mkdir -p $mnt/storage/emulated/0
+    if [ -d "/data/media/0" ]; then
+        $busybox mount -o bind /data/media/0 $mnt/storage/emulated/0 && bllog "[+] mounted /data/media/0 as /storage/emulated/0" && return 0
+    fi
+    if [ -d "/storage/emulated/0" ]; then
+        $busybox mount -o bind /storage/emulated/0 $mnt/storage/emulated/0 && bllog "[+] mounted /storage/emulated/0" && return 0
+    fi
+    bllog "[-] 未找到可用的emulated存储"
+    return 1
+}
+
+#带重试的emulated storage挂载（指数退避）
+mount_emulated_storage_retry() {
+    _retry_with_backoff "emulated storage挂载" mount_emulated_storage
+}
+
+#设置DNS
+setup_dns() {
+    rm -f $mnt/etc/resolv.conf
+    touch $mnt/etc/resolv.conf
+
+    # 国内DNS (优先)
+    echo "nameserver 223.5.5.5" >> $mnt/etc/resolv.conf        # 阿里DNS
+    echo "nameserver 119.29.29.29" >> $mnt/etc/resolv.conf      # 腾讯DNS
+    echo "nameserver 114.114.114.114" >> $mnt/etc/resolv.conf   # 114 DNS
+
+    # 国际DNS (备用)
+    echo "nameserver 8.8.8.8" >> $mnt/etc/resolv.conf           # Google
+    echo "nameserver 1.1.1.1" >> $mnt/etc/resolv.conf           # Cloudflare
+
+    chmod 644 $mnt/etc/resolv.conf
+    bllog "[+] DNS已配置"
+}
+
+#设置中文语言环境
+setup_locale() {
+    if [ -f "$mnt/etc/locale.gen" ]; then
+        if grep -q "^zh_CN.UTF-8" $mnt/etc/locale.gen 2>/dev/null; then
+            bllog "[*] zh_CN.UTF-8 已在 locale.gen 中启用"
+        elif grep -q "# *zh_CN.UTF-8" $mnt/etc/locale.gen 2>/dev/null; then
+            sed -i 's/^# *zh_CN.UTF-8.*/zh_CN.UTF-8 UTF-8/' $mnt/etc/locale.gen
+            bllog "[*] 已取消注释 zh_CN.UTF-8"
+        else
+            echo "zh_CN.UTF-8 UTF-8" >> $mnt/etc/locale.gen
+            bllog "[*] 已添加 zh_CN.UTF-8 到 locale.gen"
+        fi
+        $busybox chroot $mnt /usr/sbin/locale-gen 2>/dev/null
+    elif [ -f "$mnt/usr/sbin/locale-gen" ]; then
+        $busybox chroot $mnt /usr/sbin/locale-gen zh_CN.UTF-8 2>/dev/null
+    else
+        bllog "[-] 跳过locale配置: locale-gen不存在"
+        return 1
+    fi
+
+    # 写入locale配置
+    cat > $mnt/etc/default/locale << 'LOCALE_EOF'
+LANG="zh_CN.UTF-8"
+LANGUAGE="zh_CN:zh"
+LC_ALL="zh_CN.UTF-8"
+LOCALE_EOF
+    bllog "[+] 中文语言环境已配置"
+}
+
+#设置时区
+setup_timezone() {
+    if [ -f "$mnt/usr/share/zoneinfo/Asia/Shanghai" ]; then
+        $busybox ln -sf /usr/share/zoneinfo/Asia/Shanghai $mnt/etc/localtime
+        echo "Asia/Shanghai" > $mnt/etc/timezone 2>/dev/null
+        bllog "[+] 时区已设置为 Asia/Shanghai"
+    else
+        bllog "[-] 跳过时区设置: 时区文件不存在"
+    fi
+}
+
+# 获取设备 IP（仅 Wi-Fi / 有线，移动数据一律回退 127.0.0.1）
+# 刻意不查移动数据接口（rmnet/ccmni/pdp）也不查默认路由源地址：
+# 运营商内网地址（10.x）对端根本连不进来，显示出来只会误导用户。
+get_device_ip() {
+    local ip="" _dev
+    for _dev in wlan0 eth0 wlan1; do
+        ip=$($busybox ip addr show "$_dev" 2>/dev/null | grep 'inet ' | awk '{print $2}' | cut -d/ -f1 | head -1)
+        [ -n "$ip" ] && break
+    done
+    # 只认私网地址；移动网络 / 未连接时统一显示 127.0.0.1
+    case "$ip" in
+        192.168.*|10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) echo "$ip" ;;
+        *) echo "127.0.0.1" ;;
+    esac
+}
+
+# 读取模块配置项（chroot.conf），缺省值兜底
+# 用法：chroot_conf_get PORT   （第二参数为可选缺省值）
+chroot_conf_get() {
+    local _key="$1" _def="$2" _val="" _mp
+    _mp="${MODULE_DIR:-$MODPATH}/chroot.conf"
+    if [ -f "$_mp" ]; then
+        _val=$(grep "^${_key}=" "$_mp" 2>/dev/null | head -1 | cut -d= -f2-)
+    fi
+    if [ -n "$_val" ]; then echo "$_val"; else echo "$_def"; fi
+}
+
+# 取 SSH 端口；chroot.conf 缺失时现场随机生成并写回（不设固定兜底端口）
+chroot_port_ensure() {
+    local _p="" _raw="" _try=0
+    _p=$(chroot_conf_get PORT)
+    if [ -n "$_p" ]; then echo "$_p"; return 0; fi
+    while [ $_try -lt 8 ]; do
+        _raw=$($busybox od -An -N2 -tu2 /dev/urandom 2>/dev/null | $busybox tr -d ' \n')
+        case "$_raw" in ''|*[!0-9]*) _raw=$(( $(date +%s) % 40000 )) ;; esac
+        _p=$(( _raw % 40000 + 20000 ))
+        $busybox netstat -tln 2>/dev/null | $busybox grep -q ":$_p " || break
+        _try=$((_try + 1))
+    done
+    [ -n "$_p" ] || _p=$(( $(date +%s) % 40000 + 20000 ))
+    echo "PORT=$_p" > "${MODULE_DIR:-$MODPATH}/chroot.conf"
+    echo "$_p"
+}
+
+# 按当前网络更新 module.prop 描述里的连接信息（IP:端口 + 密码）
+# 用法：update_module_desc <port> [ip]
+update_module_desc() {
+    local _port="$1" _ip="$2" _pw="" _mp="" _tag=""
+    _mp="${MODULE_DIR:-$MODPATH}/module.prop"
+    [ -f "$_mp" ] || return 0
+    [ -z "$_ip" ] && _ip=$(get_device_ip)
+    #密码从模块安装目录读（root 私有，重装时随模块目录重建）
+    _pw=$($busybox cat "${MODULE_DIR:-$MODPATH}/chroot-password.txt" 2>/dev/null | $busybox tr -d ' \r\n')
+    [ -z "$_pw" ] && _pw="见模块目录 chroot-password.txt"
+    if [ "$_ip" = "127.0.0.1" ]; then _tag="仅本机"; else _tag="局域网"; fi
+    $busybox sed -i '/^description=/d' "$_mp" 2>/dev/null
+    echo "description=连接$_ip:$_port($_tag),用户root,密码:$_pw［Ubuntu 24.04 LTS arm64］" >> "$_mp"
+}
+
+#==================== /data 挂载策略 ===================
+# 只读：应用安装目录 + 应用私有数据目录（可查看结构，不可修改宿主数据）
+RO_DATA_DIRS="app app-lib app-private app-asec app-ephemeral app-staging app-metadata data user user_de"
+# 读写：仅文件交换与调试用途
+RW_DATA_DIRS="media local/tmp"
+# 其余 /data 子目录（adb system misc vendor ss nfc application local/crypto 等）一律不挂载
+
+# 判断某个路径是否已经是挂载点
+# 关键：不能用 busybox mountpoint -q —— 它对 bind 挂载会误判为“未挂载”
+# （bind 到同一文件系统时 st_dev 相同，busybox 只比较 st_dev）。
+# 误判的后果很严重：重复运行会层叠挂载，_is_mount_ro 看到下层仍是 rw
+# 就判失败，umount 又只卸掉一层，最终表现为“全部只读挂载失败”。
+# 直接查 /proc/mounts 最可靠，且 busybox/toybox 行为一致。
+_is_mounted() {
+    awk -v t="$1" '$2 == t { found = 1; exit } END { exit found ? 0 : 1 }' \
+        /proc/mounts 2>/dev/null
+}
+
+# 卸载某路径下的全部残留挂载（按挂载表深度逆序，不依赖固定清单）
+unmount_leftover_mounts() {
+    local _base="$1" _round=0 _list
+    [ -d "$_base" ] || return 0
+    while [ $_round -lt 3 ]; do
+        _list=$(awk -v p="$_base" 'index($2, p) == 1 { print length($2), $2 }' /proc/mounts \
+            | sort -rn | cut -d' ' -f2-)
+        [ -z "$_list" ] && break
+        echo "$_list" | while read -r _mp; do
+            $busybox umount "$_mp" 2>/dev/null || $busybox umount -l "$_mp" 2>/dev/null
+        done
+        _round=$((_round + 1))
+    done
+}
+
+# 统计某路径下的挂载点数量
+leftover_mount_count() {
+    awk -v p="$1" 'index($2, p) == 1' /proc/mounts 2>/dev/null | wc -l
+}
+
+#判断某挂载点在 /proc/mounts 中是否已处于只读
+#存在多个同名条目时，只要有任何一个是 rw 就判定为不可信
+_is_mount_ro() {
+    awk -v t="$1" '
+        $2 == t {
+            n = split($4, o, ","); r_is = 0; w_is = 0
+            for (i = 1; i <= n; i++) { if (o[i] == "ro") r_is = 1; if (o[i] == "rw") w_is = 1 }
+            if (r_is && !w_is) r++; else w++
+        }
+        END { exit (r > 0 && w == 0) ? 0 : 1 }
+    ' /proc/mounts 2>/dev/null
+}
+
+# 卸载某路径上的全部挂载层（含层叠 bind 残留），直到该路径不再是挂载点
+_unmount_all_layers() {
+    local target="$1" i=0
+    while _is_mounted "$target" && [ $i -lt 8 ]; do
+        $busybox umount "$target" 2>/dev/null || $busybox umount -l "$target" 2>/dev/null || break
+        i=$((i + 1))
+    done
+}
+
+#挂载 /data 下的白名单目录
+mount_data_dirs() {
+    local mode src dst ok sub
+
+    # 只读组
+    for sub in $RO_DATA_DIRS; do
+        src="/data/$sub"
+        dst="$mnt/data/$sub"
+        [ -d "$src" ] || continue
+        mkdir -p "$dst" 2>/dev/null
+
+        # 已经正确处于只读状态则跳过；否则先清掉全部残留层再重挂，
+        # 避免层叠 bind 让下层 rw 掩盖住上层 ro
+        if _is_mounted "$dst"; then
+            if _is_mount_ro "$dst"; then
+                bllog "[*] /data/$sub 已是只读挂载，跳过"
+                continue
+            fi
+            _unmount_all_layers "$dst"
+        fi
+
+        ok=0
+        # 只读 bind 挂载。注意两个实测到的坑：
+        #   1) busybox mount -o bind,ro 会返回 0 但实际仍是 rw（ro 被静默丢弃）
+        #   2) busybox mount -o remount,bind,ro 在部分版本上直接段错误(139)
+        # 因此一律走两步法，且每种写法都失败后才放弃：
+        #   a) 先 bind，再用 "-o remount,ro,bind"（实测可用）
+        #   b) 退路 "-o remount,bind,ro"
+        #   c) 再退路 "-r -o remount"（部分内核接受）
+        if $busybox mount -o bind "$src" "$dst" 2>/dev/null; then
+            $busybox mount -o remount,ro,bind "$dst" 2>/dev/null \
+                || $busybox mount -o remount,bind,ro "$dst" 2>/dev/null \
+                || $busybox mount -r -o remount "$dst" 2>/dev/null
+            _is_mount_ro "$dst" && ok=1
+        fi
+
+        # 关键：无法确认只读时直接卸掉，绝不让应用目录以可写状态暴露
+        if [ "$ok" -eq 1 ]; then
+            bllog "[+] mounted /data/$sub (ro)"
+        else
+            _unmount_all_layers "$dst"
+            rmdir "$dst" 2>/dev/null
+            bllog "[-] /data/$sub 无法只读挂载，已跳过"
+        fi
+    done
+
+    # 读写组
+    for sub in $RW_DATA_DIRS; do
+        src="/data/$sub"
+        dst="$mnt/data/$sub"
+        [ -d "$src" ] || continue
+        mkdir -p "$dst" 2>/dev/null
+        _is_mounted "$dst" && continue
+        $busybox mount -o bind "$src" "$dst" 2>/dev/null && bllog "[+] mounted /data/$sub (rw)"
+    done
+
+    bllog "[+] /data 子目录挂载完成"
+}
+
+#卸载 $mnt/data 下的所有挂载（从最深层开始，不依赖固定清单）
+unmount_data_dirs() {
+    local target
+    for target in $(awk -v m="$mnt/data" '$2 == m || index($2, m "/") == 1 { print length($2), $2 }' /proc/mounts 2>/dev/null \
+        | sort -rn | cut -d' ' -f2-); do
+        $busybox umount "$target" 2>/dev/null || $busybox umount -l "$target" 2>/dev/null
+        bllog "[*] unmounted ${target#$mnt}"
+    done
+    $busybox umount "$mnt/data" 2>/dev/null && bllog "[*] unmounted /data"
+}
+
+# ---------------------------------------------------------------
+# Android 桥接挂载：让 chroot 内可直接使用 am/pm/cmd/settings/
+# dumpsys/input/screencap/logcat 等 Android 指令
+# chroot 的 /dev 是独立 tmpfs，必须把 Android 侧的关键节点单独挂进来
+# ---------------------------------------------------------------
+mount_android_bridge() {
+    # 1) binderfs（binder/hwbinder/vndbinder，cmd/pm/am 全靠它）
+    mkdir -p $mnt/dev/binderfs $mnt/dev/__properties__ $mnt/dev/log $mnt/dev/socket 2>/dev/null
+    if [ -d /dev/binderfs ] && ! _is_mounted "$mnt/dev/binderfs"; then
+        if $busybox mount -o bind /dev/binderfs $mnt/dev/binderfs 2>/dev/null; then
+            bllog "[+] mounted /dev/binderfs"
+        else
+            bllog "[-] /dev/binderfs 挂载失败"
+        fi
+    fi
+    ln -sf /dev/binderfs/binder    $mnt/dev/binder    2>/dev/null
+    ln -sf /dev/binderfs/hwbinder  $mnt/dev/hwbinder  2>/dev/null
+    ln -sf /dev/binderfs/vndbinder $mnt/dev/vndbinder 2>/dev/null
+
+    # 2) 属性区（getprop/setprop 依赖）
+    if [ -d /dev/__properties__ ] && ! _is_mounted "$mnt/dev/__properties__"; then
+        if $busybox mount -o bind /dev/__properties__ $mnt/dev/__properties__ 2>/dev/null; then
+            bllog "[+] mounted /dev/__properties__"
+        else
+            bllog "[-] /dev/__properties__ 挂载失败"
+        fi
+    fi
+
+    # 3) logd / socket（logcat 与部分系统服务通信依赖）
+    for _d in log socket; do
+        [ -d "/dev/$_d" ] || continue
+        if ! _is_mounted "$mnt/dev/$_d"; then
+            $busybox mount -o bind "/dev/$_d" "$mnt/dev/$_d" 2>/dev/null \
+                && bllog "[+] mounted /dev/$_d"
+        fi
+    done
+}
+
+# ---------------------------------------------------------------
+# 厂商私有分区：system_ext/product/my_* 等
+# screencap、app_process 等 Android 二进制依赖这些分区里的 .so
+# 全部只读挂载，避免 chroot 内误写系统分区
+# ---------------------------------------------------------------
+VENDOR_PARTITIONS="/system_ext /product /my_product /my_stock /my_heytap /system_dlkm /vendor_dlkm /odm_dlkm"
+
+mount_vendor_partitions() {
+    local _p _dst
+    for _p in $VENDOR_PARTITIONS; do
+        [ -d "$_p" ] || continue
+        [ -n "$(ls -A "$_p" 2>/dev/null)" ] || continue
+        _dst="$mnt$_p"
+        mkdir -p "$_dst" 2>/dev/null
+
+        if _is_mounted "$_dst"; then
+            _is_mount_ro "$_dst" && continue
+            _unmount_all_layers "$_dst"
+        fi
+
+        if $busybox mount -o bind "$_p" "$_dst" 2>/dev/null; then
+            # 只读化：busybox 的 -o bind,ro 会静默失效，沿用两步法
+            $busybox mount -o remount,ro,bind "$_dst" 2>/dev/null \
+                || $busybox mount -o remount,bind,ro "$_dst" 2>/dev/null \
+                || $busybox mount -r -o remount "$_dst" 2>/dev/null
+            if _is_mount_ro "$_dst"; then
+                bllog "[+] mounted $_p (ro)"
+            else
+                bllog "[!] $_p 已挂载但未能设为只读"
+            fi
+        fi
+    done
+}
+
+# ---------------------------------------------------------------
+# 用户持久区：宿主目录 bind 进 chroot，升级 rootfs 不丢数据
+# 布局：$LINUX_DIR/{root_home,workspace,usr_local,opt}
+#   root_home → /root        HOME（.ssh、.bashrc、脚本）
+#   workspace → /workspace   项目/文档
+#   usr_local → /usr/local   自己编译/pip/npm 装的工具
+#   opt       → /opt         第三方软件
+# ---------------------------------------------------------------
+PERSIST_DIRS="root_home:/root workspace:/workspace usr_local:/usr/local opt:/opt"
+
+mount_persist_dirs() {
+    local _pair _src _dst
+    mkdir -p "$LINUX_DIR/root_home" "$LINUX_DIR/workspace" "$LINUX_DIR/usr_local" "$LINUX_DIR/opt" 2>/dev/null
+    for _pair in $PERSIST_DIRS; do
+        _src="$LINUX_DIR/${_pair%%:*}"
+        _dst="$mnt${_pair##*:}"
+        [ -d "$_src" ] || continue
+        mkdir -p "$_dst" 2>/dev/null
+        if _is_mounted "$_dst"; then
+            bllog "[*] ${_pair##*:} 已挂载，跳过"
+            continue
+        fi
+        if $busybox mount -o bind "$_src" "$_dst" 2>/dev/null; then
+            bllog "[+] mounted ${_pair##*:} (persist)"
+        else
+            bllog "[-] ${_pair##*:} 持久区挂载失败"
+        fi
+    done
+}
+
+#主挂载函数
+mount_linux_chroot() {
+    sdkVer="$(getprop ro.system.build.version.sdk)"
+
+    mkdir -p $mnt/dev $mnt/proc $mnt/sys $mnt/system $mnt/sdcard $mnt/external_sd $mnt/data
+
+    if [ $sdkVer -ge 29 ]; then
+        mkdir -p $mnt/apex
+        (cd /apex && for f in *; do
+            mkdir -p "$mnt/apex/$f"
+        done) 2>/dev/null
+    fi
+
+    mkdir -p $mnt/data $mnt/vendor $mnt/odm $mnt/linkerconfig $mnt/storage/emulated/0
+
+    # DNS
+    setup_dns
+
+    # 检查root
+    f_checkforroot
+
+    # /dev - 使用tmpfs替代bind mount，避免chroot内/dev/null权限问题
+    if ! _is_mounted "$mnt/dev"; then
+        $busybox mount -t tmpfs tmpfs $mnt/dev && bllog "[+] mounted /dev (tmpfs)"
+    fi
+
+    # 创建chroot所需的设备节点
+    for devnode in "null c 1 3" "zero c 1 5" "random c 1 8" "urandom c 1 9" "tty c 5 0" "console c 5 1" "ptmx c 5 2"; do
+        set -- $devnode
+        devname=$1; devtype=$2; devmajor=$3; devminor=$4
+        if [ ! -e "$mnt/dev/$devname" ]; then
+            mknod "$mnt/dev/$devname" $devtype $devmajor $devminor 2>/dev/null
+            if [ $? -eq 0 ]; then
+                bllog "[+] created /dev/$devname"
+            else
+                bllog "[-] failed to create /dev/$devname"
+            fi
+        fi
+    done
+    chmod 666 $mnt/dev/null $mnt/dev/zero $mnt/dev/random $mnt/dev/urandom $mnt/dev/tty $mnt/dev/ptmx 2>/dev/null
+    chmod 600 $mnt/dev/console 2>/dev/null
+
+    # 验证/dev/null可写
+    if [ ! -w "$mnt/dev/null" ] 2>/dev/null; then
+        bllog "[-] /dev/null 不可写，尝试修复..."
+        rm -f $mnt/dev/null 2>/dev/null
+        mknod $mnt/dev/null c 1 3 2>/dev/null
+        chmod 666 $mnt/dev/null 2>/dev/null
+    fi
+
+    # 如果需要访问宿主机设备，创建特定设备节点
+    [ -e "/dev/net/tun" ] && [ ! -e "$mnt/dev/net/tun" ] && mkdir -p $mnt/dev/net && mknod $mnt/dev/net/tun c 10 200 2>/dev/null
+
+    # /dev/pts
+    if ! _is_mounted "$mnt/dev/pts"; then
+        mkdir -p $mnt/dev/pts
+        $busybox mount -t devpts devpts $mnt/dev/pts && bllog "[+] mounted /dev/pts"
+    fi
+
+    # /dev/shm
+    if ! _is_mounted "$mnt/dev/shm"; then
+        mkdir -p $mnt/dev/shm
+        $busybox mount -t tmpfs tmpfs $mnt/dev/shm && bllog "[+] mounted /dev/shm"
+    fi
+
+    # Android 桥接（binder / 属性区 / logd / socket）
+    mount_android_bridge
+
+    # /proc
+    if ! _is_mounted "$mnt/proc"; then
+        $busybox mount -t proc proc $mnt/proc && bllog "[+] mounted /proc"
+    fi
+
+    # /sys
+    if ! _is_mounted "$mnt/sys"; then
+        $busybox mount -t sysfs sys $mnt/sys && bllog "[+] mounted /sys"
+    fi
+
+    # /run (tmpfs, sshd需要)
+    if ! _is_mounted "$mnt/run"; then
+        $busybox mount -t tmpfs tmpfs $mnt/run && bllog "[+] mounted /run"
+        mkdir -p $mnt/run/sshd 2>/dev/null
+    fi
+
+    # APEX
+    if [ $sdkVer -ge 29 ]; then
+        if ! grep -q "$mnt/apex" /proc/mounts 2>/dev/null; then
+            (cd /apex && for f in *; do
+                $busybox mount --rbind "/apex/$f" "$mnt/apex/$f" && bllog "[+] mounted /apex/$f"
+            done)
+        fi
+    fi
+
+    # /data - 应用目录只读、文件交换目录可写，其余不挂
+    mkdir -p $mnt/data 2>/dev/null
+    if ! _is_mounted "$mnt/data"; then
+        mount_data_dirs
+    fi
+
+    # linkerconfig
+    if ! _is_mounted "$mnt/linkerconfig"; then
+        $busybox mount -o bind /linkerconfig $mnt/linkerconfig && bllog "[+] mounted /linkerconfig"
+    fi
+
+    # /system
+    if ! _is_mounted "$mnt/system"; then
+        $busybox mount -r -o bind /system $mnt/system && bllog "[+] mounted /system"
+    fi
+
+    # /vendor - 挂载根目录/vendor
+    if ! _is_mounted "$mnt/vendor"; then
+        if [ -d "/vendor" ] && [ "$(ls -A /vendor 2>/dev/null)" ]; then
+            $busybox mount -r -o bind /vendor $mnt/vendor && bllog "[+] mounted /vendor"
+        else
+            bllog "[-] /vendor 未找到或为空，跳过vendor挂载"
+        fi
+    fi
+
+    # /odm - 挂载根目录/odm
+    if ! _is_mounted "$mnt/odm"; then
+        if [ -d "/odm" ] && [ "$(ls -A /odm 2>/dev/null)" ]; then
+            $busybox mount -r -o bind /odm $mnt/odm && bllog "[+] mounted /odm"
+        else
+            bllog "[-] /odm 未找到或为空，跳过odm挂载"
+        fi
+    fi
+
+    # 厂商私有分区（system_ext/product/my_* 等，供 screencap/app_process 用）
+    mount_vendor_partitions
+
+    # 用户持久区（rootfs 之外，升级不丢）
+    mount_persist_dirs
+
+    # /lib/modules
+    if [ -d "/system/lib/modules" ]; then
+        mkdir -p $mnt/lib/modules
+        if ! _is_mounted "$mnt/lib/modules"; then
+            $busybox mount -r -o bind /system/lib/modules $mnt/lib/modules && bllog "[+] mounted /lib/modules"
+        fi
+    fi
+
+    # sdcard
+    mount_sdcard_retry
+    mount_external_sd
+
+    # /storage/emulated/0
+    mount_emulated_storage_retry
+
+    # 时区
+    setup_timezone
+
+    # 语言环境
+    setup_locale
+
+    # Android环境变量写入profile
+    sed "/export ANDROID_DATA=/d" -i "$mnt/etc/profile" 2>/dev/null
+    echo "export ANDROID_DATA=\"/data\"" >> "$mnt/etc/profile"
+
+    sed "/export ANDROID_ROOT=/d" -i "$mnt/etc/profile" 2>/dev/null
+    echo "export ANDROID_ROOT=\"/system\"" >> "$mnt/etc/profile"
+
+    sed "/export ANDROID_ART_ROOT=/d" -i "$mnt/etc/profile" 2>/dev/null
+    echo "export ANDROID_ART_ROOT=\"/apex/com.android.art\"" >> "$mnt/etc/profile"
+
+    sed "/export ANDROID_RUNTIME_ROOT=/d" -i "$mnt/etc/profile" 2>/dev/null
+    echo "export ANDROID_RUNTIME_ROOT=\"/apex/com.android.runtime\"" >> "$mnt/etc/profile"
+
+    sed "/export ANDROID_I18N_ROOT=/d" -i "$mnt/etc/profile" 2>/dev/null
+    echo "export ANDROID_I18N_ROOT=\"/apex/com.android.i18n\"" >> "$mnt/etc/profile"
+
+    sed "/export ANDROID_TZDATA_ROOT=/d" -i "$mnt/etc/profile" 2>/dev/null
+    echo "export ANDROID_TZDATA_ROOT=\"/apex/com.android.tzdata\"" >> "$mnt/etc/profile"
+
+    sed "/export BOOTCLASSPATH=/d" -i "$mnt/etc/profile" 2>/dev/null
+    echo "export BOOTCLASSPATH=\"/apex/com.android.art/javalib/core-oj.jar:/apex/com.android.art/javalib/core-libart.jar:/apex/com.android.art/javalib/okhttp.jar:/apex/com.android.art/javalib/bouncycastle.jar:/apex/com.android.art/javalib/apache-xml.jar:/system/framework/framework.jar:/system/framework/framework-graphics.jar:/system/framework/ext.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/ims-common.jar:/apex/com.android.i18n/javalib/core-icu4j.jar:/system/framework/telephony-ext.jar:/apex/com.android.appsearch/javalib/framework-appsearch.jar:/apex/com.android.conscrypt/javalib/conscrypt.jar:/apex/com.android.ipsec/javalib/android.net.ipsec.ike.jar:/apex/com.android.media/javalib/updatable-media.jar:/apex/com.android.mediaprovider/javalib/framework-mediaprovider.jar:/apex/com.android.os.statsd/javalib/framework-statsd.jar:/apex/com.android.permission/javalib/framework-permission.jar:/apex/com.android.permission/javalib/framework-permission-s.jar:/apex/com.android.scheduling/javalib/framework-scheduling.jar:/apex/com.android.sdkext/javalib/framework-sdkextensions.jar:/apex/com.android.tethering/javalib/framework-connectivity.jar:/apex/com.android.tethering/javalib/framework-tethering.jar:/apex/com.android.wifi/javalib/framework-wifi.jar\"" >> "$mnt/etc/profile"
+
+    sed "/export DEX2OATBOOTCLASSPATH=/d" -i "$mnt/etc/profile" 2>/dev/null
+    echo "export DEX2OATBOOTCLASSPATH=\"/apex/com.android.art/javalib/core-oj.jar:/apex/com.android.art/javalib/core-libart.jar:/apex/com.android.art/javalib/okhttp.jar:/apex/com.android.art/javalib/bouncycastle.jar:/apex/com.android.art/javalib/apache-xml.jar:/system/framework/framework.jar:/system/framework/framework-graphics.jar:/system/framework/ext.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/ims-common.jar:/apex/com.android.i18n/javalib/core-icu4j.jar:/system/framework/telephony-ext.jar\"" >> "$mnt/etc/profile"
+
+    # Android 工具链加入 PATH（pm/am/settings 是 shell 脚本，内部调用 cmd）
+    if [ -f "$mnt/etc/profile" ]; then
+        if ! grep -q '^# ChrootLinux: android tools$' "$mnt/etc/profile"; then
+            {
+                echo '# ChrootLinux: android tools'
+                echo 'export PATH="$PATH:/system/bin:/system/xbin:/vendor/bin"'
+            } >> "$mnt/etc/profile"
+        fi
+    fi
+
+    # 网络设置
+    $busybox sysctl -w net.ipv4.ip_forward=1 2>/dev/null
+    echo "127.0.0.1		 localhost linux" > $mnt/etc/hosts
+    echo "::1				 localhost ip6-localhost ip6-loopback" >> $mnt/etc/hosts
+    if [ -d "$mnt/proc/sys/kernel" ]; then
+        echo "linux" > $mnt/proc/sys/kernel/hostname 2>/dev/null
+    fi
+
+    bllog "[+] 所有挂载完成"
+}
+
+#卸载所有挂载
+unmount_linux_chroot() {
+    sdkVer="$(getprop ro.system.build.version.sdk)"
+
+    $busybox umount $mnt/storage/emulated/0 2>/dev/null && echo "unmounted storage/emulated/0"
+    # /dev 下的子挂载必须先卸，否则 /dev 本身会 busy
+    for d in binderfs __properties__ log socket pts shm null zero full random urandom tty ptmx console; do
+        _is_mounted "$mnt/dev/$d" && $busybox umount "$mnt/dev/$d" 2>/dev/null && echo "unmounted dev/$d"
+    done
+    $busybox umount $mnt/dev 2>/dev/null && echo "unmounted dev"
+    $busybox umount $mnt/proc 2>/dev/null && echo "unmounted proc"
+    $busybox umount $mnt/sys 2>/dev/null && echo "unmounted sys"
+    $busybox umount $mnt/run 2>/dev/null && echo "unmounted run"
+    $busybox umount $mnt/system 2>/dev/null && echo "unmounted system"
+    # /vendor 与 /odm 也必须卸载，否则反复启动会累积挂载
+    $busybox umount $mnt/vendor 2>/dev/null && echo "unmounted vendor"
+    $busybox umount $mnt/odm 2>/dev/null && echo "unmounted odm"
+    # 厂商私有分区（只读 bind）
+    for _p in $VENDOR_PARTITIONS; do
+        _is_mounted "$mnt$_p" && $busybox umount "$mnt$_p" 2>/dev/null && echo "unmounted $_p"
+    done
+    $busybox umount $mnt/lib/modules 2>/dev/null && echo "unmounted lib/modules"
+    $busybox umount $mnt/sdcard 2>/dev/null && echo "unmounted sdcard"
+    $busybox umount $mnt/external_sd 2>/dev/null && echo "unmounted external_sd"
+    # 用户持久区（反序卸载，busy 时退化为 lazy）
+    for _pp in /opt /workspace /root /usr/local; do
+        if _is_mounted "$mnt$_pp"; then
+            $busybox umount "$mnt$_pp" 2>/dev/null || $busybox umount -l "$mnt$_pp" 2>/dev/null
+            echo "unmounted $_pp (persist)"
+        fi
+    done
+
+    # 卸载/data子目录（含只读bind，按实际挂载表深度逆序卸载）
+    unmount_data_dirs
+    $busybox umount $mnt/linkerconfig 2>/dev/null && echo "unmounted linkerconfig"
+
+    if [ $sdkVer -ge 29 ]; then
+        # apex 是 rbind，可能带子挂载，按深度逆序卸
+        for t in $(grep -F "$mnt/apex" /proc/mounts 2>/dev/null | awk '{print $2}' \
+            | awk '{print length($0), $0}' | sort -rn | cut -d' ' -f2-); do
+            $busybox umount "$t" 2>/dev/null && echo "unmounted ${t#$mnt}"
+        done
+    fi
+}
+
+#杀掉所有chroot进程
+kill_chroot_pids() {
+    bllog "[!] 正在终止所有Linux进程..."
+    local pids=""
+    local pid=""
+    for p in /proc/[0-9]*; do
+        pid=${p#/proc/}
+        # 跳过自身，避免把自己也 kill 掉
+        [ "$pid" = "$$" ] && continue
+        # 进程根目录指向 chroot 挂载点即视为 chroot 内进程
+        if [ "$(readlink "$p/root" 2>/dev/null)" = "$mnt" ]; then
+            pids="$pids $pid"
+        fi
+    done
+    if [ -n "$pids" ]; then
+        bllog "[*] 终止进程:$pids"
+        kill -9 $pids 2>/dev/null
+    else
+        bllog "[*] 未发现 chroot 进程"
+    fi
+}
+
+#Sysfile创建
+create_sysfiles() {
+    if [ ! -e "/dev/stdin" ] || [ ! -e "/dev/stdout" ] || [ ! -e "/dev/stderr" ]; then
+        [ -e "/dev/stdin" ] || ln -s /proc/self/fd/0 /dev/stdin
+        [ -e "/dev/stdout" ] || ln -s /proc/self/fd/1 /dev/stdout
+        [ -e "/dev/stderr" ] || ln -s /proc/self/fd/2 /dev/stderr
+    fi
+}
