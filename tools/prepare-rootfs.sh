@@ -67,7 +67,7 @@ rm -rf "$WORK"
 mkdir -p "$ROOTFS"
 
 curl -fsSL -o "$WORK/SHA256SUMS" "$BASE_URL/SHA256SUMS"
-EXPECTED="$(awk -v f="$ARCHIVE" '$2 == f {print $1}' "$WORK/SHA256SUMS" | head -n1)"
+EXPECTED="$(awk -v f="$ARCHIVE" '$2 == f || $2 == "*" f {print $1}' "$WORK/SHA256SUMS" | head -n1)"
 if [ -z "$EXPECTED" ]; then
     echo "SHA256SUMS 里找不到 $ARCHIVE" >&2
     exit 1
