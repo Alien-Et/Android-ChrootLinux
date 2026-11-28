@@ -63,7 +63,7 @@ if [ "$USE_QEMU" -eq 1 ]; then
     echo "QEMU_HOST_BIN=$QEMU_HOST_BIN"
 fi
 
-rm -rf "$WORK"
+"${SUDO[@]}" rm -rf "$WORK"
 mkdir -p "$ROOTFS"
 
 curl -fsSL -o "$WORK/SHA256SUMS" "$BASE_URL/SHA256SUMS"
@@ -113,8 +113,9 @@ APTEOF
 cleanup_mounts
 trap - EXIT
 
-tar -cJf "$OUT" -C "$STAGE" rootfs-ubuntu
-rm -rf "$WORK"
+"${SUDO[@]}" tar -cJf "$OUT" -C "$STAGE" rootfs-ubuntu
+"${SUDO[@]}" chmod 644 "$OUT"
+"${SUDO[@]}" rm -rf "$WORK"
 
 echo "ROOTFS=$OUT"
 sha256sum "$OUT"
