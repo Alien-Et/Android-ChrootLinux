@@ -35,9 +35,8 @@ esac
 QEMU_HOST_BIN=""
 if [ "$USE_QEMU" -eq 1 ]; then
     QEMU_PKG=""
-    for cand in qemu-user-static qemu-user-binfmt qemu-user-binfmt-hwe; do
-        candidate="$(apt-cache policy "$cand" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')" || candidate=""
-        if [ -n "$candidate" ] && [ "$candidate" != "(none)" ]; then
+    for cand in qemu-user-static qemu-user-binfmt qemu-user-binfmt-hwe qemu-user; do
+        if "${SUDO[@]}" apt-get install -y "$cand"; then
             QEMU_PKG="$cand"
             break
         fi
@@ -47,7 +46,6 @@ if [ "$USE_QEMU" -eq 1 ]; then
         exit 1
     fi
     echo "QEMU_PKG=$QEMU_PKG"
-    "${SUDO[@]}" apt-get install -y "$QEMU_PKG"
 
     for cand in /usr/bin/qemu-aarch64-static /usr/bin/qemu-aarch64; do
         if [ -x "$cand" ]; then
