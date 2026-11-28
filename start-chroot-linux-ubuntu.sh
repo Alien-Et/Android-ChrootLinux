@@ -1,5 +1,5 @@
 #!/system/bin/sh
-#chroot Ubuntu 24.04 LTS 启动脚本
+#chroot Ubuntu 26.04.1 LTS 启动脚本
 
 #参数：--no-shell 只挂载并启动 sshd，不进入交互 shell（供 WebUI / 自动化调用）
 NO_SHELL=0

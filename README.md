@@ -1,6 +1,6 @@
 # ChrootLinux
 
-在 Android 上以真 chroot 方式运行 **Ubuntu 24.04 LTS (arm64)**，通过 SSH 使用，并把 Android 的命令行能力（`am` / `pm` / `cmd` / `dumpsys` / `input` / `screencap` / `logcat`）桥接进 Linux。
+在 Android 上以真 chroot 方式运行 **Ubuntu 26.04.1 LTS (arm64)**，通过 SSH 使用，并把 Android 的命令行能力（`am` / `pm` / `cmd` / `dumpsys` / `input` / `screencap` / `logcat`）桥接进 Linux。
 
 - 支持 Magisk / KernelSU / APatch
 - 共享 Android 内核与 binder，无 proot 拦截开销
@@ -19,7 +19,7 @@
 
 ## 安装
 
-1. 在 KernelSU / Magisk / APatch 中安装 `ChrootLinux-Ubuntu24.0.zip`
+1. 在 KernelSU / Magisk / APatch 中安装 `ChrootLinux-Ubuntu26.0.zip`
 2. 安装完成后，模块描述里会显示 `连接<IP>:<端口>,用户root,密码:<密码>`
 3. 连接：
 
@@ -85,15 +85,19 @@ set.sh
 
 ## 自动打包与发布
 
-仓库带 GitHub Actions：推送 `v*` 标签后，自动生成 `ChrootLinux-Ubuntu24.0.zip` 并发布到 Release。
+仓库带 GitHub Actions：推送 `v*` 标签后，自动生成 `ChrootLinux-Ubuntu26.0.zip` 并发布到 Release。
 
 流程：
 
-1. 先把 `module.prop` 的 `version` 改成与标签一致（例如 `v1.2.1`），提交
-2. 打标签并推送：`git tag v1.2.1 && git push origin v1.2.1`
-3. Actions 校验标签与 `module.prop` 一致 → 构建 zip → 生成 `checksums.txt` → 上传 Release
+1. 打标签并推送：`git tag v1.2.1 && git push origin v1.2.1`
+2. Actions 校验标签格式必须为 `vX.Y.Z`
+3. Actions 根据标签自动写入 CI 工作区里的 `module.prop`：
+   - `version=vX.Y.Z`
+   - `versionCode=主版本×10000 + 次版本×100 + 修订号`
+4. Actions 从 Ubuntu 官方在线下载 `ubuntu-base-26.04.1-base-arm64.tar.gz`，用 `SHA256SUMS` 校验，预装 `openssh-server / openssl / python3 / ca-certificates` 后生成 `chroot-linux-ubuntu.tar.xz`
+5. 构建 zip → 生成 `checksums.txt` → 上传 Release
 
-标签与 `module.prop` 不一致时 workflow 会直接失败，避免标签和源码版本错位。
+因此不再需要把 18MB 的 rootfs `.tar.xz` 上传进仓库，`chroot-linux-ubuntu.tar.xz` 只在 CI 运行时生成，并已加入 `.gitignore`。
 
 ## 开源协议与出处
 

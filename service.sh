@@ -1,5 +1,5 @@
 #!/system/bin/sh
-#chroot Ubuntu 24.04 LTS 开机自启脚本
+#chroot Ubuntu 26.04.1 LTS 开机自启脚本
 
 #等待系统启动完成
 while [ "$(getprop sys.boot_completed)" != "1" ]; do

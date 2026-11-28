@@ -3,7 +3,7 @@
 import os, zipfile, hashlib
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.environ.get('CHROOTLINUX_ZIP', os.path.join(HERE, 'ChrootLinux-Ubuntu24.0.zip'))
+OUT = os.environ.get('CHROOTLINUX_ZIP', os.path.join(HERE, 'ChrootLinux-Ubuntu26.0.zip'))
 
 FILES = [
     'LICENSE',
@@ -42,6 +42,8 @@ STORE = {'chroot-linux-ubuntu.tar.xz'}
 
 missing = [f for f in FILES if not os.path.isfile(os.path.join(HERE, f))]
 if missing:
+    if 'chroot-linux-ubuntu.tar.xz' in missing:
+        raise SystemExit('MISSING rootfs: 请先运行 tools/prepare-rootfs.sh 生成 chroot-linux-ubuntu.tar.xz')
     raise SystemExit('MISSING: ' + ' '.join(missing))
 if os.path.exists(OUT):
     os.remove(OUT)

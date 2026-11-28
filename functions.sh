@@ -281,7 +281,7 @@ update_module_desc() {
     [ -z "$_pw" ] && _pw="见模块目录 chroot-password.txt"
     if [ "$_ip" = "127.0.0.1" ]; then _tag="仅本机"; else _tag="局域网"; fi
     $busybox sed -i '/^description=/d' "$_mp" 2>/dev/null
-    echo "description=连接$_ip:$_port($_tag),用户root,密码:$_pw［Ubuntu 24.04 LTS arm64］" >> "$_mp"
+    echo "description=连接$_ip:$_port($_tag),用户root,密码:$_pw［Ubuntu 26.04.1 LTS arm64］" >> "$_mp"
 }
 
 #==================== /data 挂载策略 ===================

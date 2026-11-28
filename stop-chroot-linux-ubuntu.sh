@@ -1,5 +1,5 @@
 #!/system/bin/sh
-#chroot Ubuntu 24.04 LTS 停止脚本
+#chroot Ubuntu 26.04.1 LTS 停止脚本
 
 #基础路径
 LINUX_DIR=/data/local/linux

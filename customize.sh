@@ -303,11 +303,15 @@ else
     # 同时用 env -i 断掉其他宿主环境变量，只传必要项。
     mkdir -p $mnt/tmp
     chmod 1777 $mnt/tmp 2>/dev/null
-    $busybox chroot $mnt /usr/bin/env -i \
-        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-        HOME=/root TERM=dumb TMPDIR=/tmp TMP=/tmp TEMP=/tmp \
-        DEBIAN_FRONTEND=noninteractive \
-        /bin/sh -c "mkdir -p /tmp && chmod 1777 /tmp && apt-get update && apt-get install -y openssh-server && dpkg --configure -a"
+    # Ubuntu 26.04.1 rootfs 已在 CI 里预装 openssh-server；
+    # 只有老 rootfs 或缺 sshd 时才现场 apt 安装，避免每次安装都强依赖网络。
+    if [ ! -x "$mnt/usr/sbin/sshd" ]; then
+        $busybox chroot $mnt /usr/bin/env -i \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            HOME=/root TERM=dumb TMPDIR=/tmp TMP=/tmp TEMP=/tmp \
+            DEBIAN_FRONTEND=noninteractive \
+            /bin/sh -c "mkdir -p /tmp && chmod 1777 /tmp && apt-get update && apt-get install -y openssh-server && dpkg --configure -a"
+    fi
 
     #postinst 可能因临时原因中断，补一次 configure 兜底
     if [ ! -f "$mnt/etc/ssh/sshd_config" ]; then
@@ -341,7 +345,7 @@ else
             sed -i "s/^#*Port .*/Port $CHROOT_PORT/" $mnt/etc/ssh/sshd_config
             sed -i 's/^#*PasswordAuthentication .*/PasswordAuthentication yes/' $mnt/etc/ssh/sshd_config
             sed -i 's/^#*PermitRootLogin .*/PermitRootLogin yes/' $mnt/etc/ssh/sshd_config
-            # sftp 子系统：Ubuntu 24.04 默认已带，缺失时补上，重复时去重（重复定义会让 sshd 拒绝启动）
+            # sftp 子系统：Ubuntu 26.04.1 默认已带，缺失时补上，重复时去重（重复定义会让 sshd 拒绝启动）
             # 注意 toybox grep 的 BRE 不支持 \+，必须用 grep -E，否则永远判成「缺失」重复追加
             if grep -qE '^Subsystem[[:space:]]+sftp' $mnt/etc/ssh/sshd_config; then
                 if [ "$(grep -cE '^Subsystem[[:space:]]+sftp' $mnt/etc/ssh/sshd_config)" -gt 1 ]; then
@@ -367,7 +371,7 @@ else
             sed -i '/^description=/d' "$MODPATH/module.prop" 2>/dev/null
             CHROOT_IP=$(get_chroot_ip)
             if [ "$CHROOT_IP" = "127.0.0.1" ]; then CHROOT_TAG="仅本机"; else CHROOT_TAG="局域网"; fi
-            echo "description=连接$CHROOT_IP:$CHROOT_PORT($CHROOT_TAG),用户root,密码:$ROOT_PW［Ubuntu 24.04 LTS arm64］" >> "$MODPATH/module.prop"
+            echo "description=连接$CHROOT_IP:$CHROOT_PORT($CHROOT_TAG),用户root,密码:$ROOT_PW［Ubuntu 26.04.1 LTS arm64］" >> "$MODPATH/module.prop"
         fi
         #密码存模块安装目录：重装时随模块目录重建，与 chpasswd 的新密码一致
         echo "$ROOT_PW" > "$MODPATH/chroot-password.txt" 2>/dev/null

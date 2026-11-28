@@ -20,7 +20,7 @@ done
 if [ -n "$LAN" ]; then I="$LAN"; T="局域网"; else I="127.0.0.1"; T="仅本机"; fi
 
 sed -i '/^description=/d' "$M/module.prop" 2>/dev/null
-echo "description=连接$I:$P($T),用户root,密码:$W［Ubuntu 24.04 LTS arm64］" >> "$M/module.prop"
+echo "description=连接$I:$P($T),用户root,密码:$W［Ubuntu 26.04.1 LTS arm64］" >> "$M/module.prop"
 
 OUT="DESC=$I:$P($T)
 LAN=$LAN

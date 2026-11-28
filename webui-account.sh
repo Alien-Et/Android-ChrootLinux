@@ -110,12 +110,18 @@ except Exception:
         pass
     print('ERR 写入 shadow 失败'); sys.exit(0)
 
-# 自校验
+# 自校验：用 openssl 复算，避免 Ubuntu 26.04 的 Python 已移除 crypt 模块
 try:
-    import crypt
-    if crypt.crypt(pw, h) != h:
-        shutil.copy2(bak, sh)
-        print('ERR 密码校验失败，已回滚'); sys.exit(0)
+    import subprocess
+    parts = h.split('$')
+    if len(parts) >= 4 and parts[0] == '' and parts[1] == '6':
+        salt = parts[2]
+        check = subprocess.check_output(
+            ['/usr/bin/openssl', 'passwd', '-6', '-salt', salt, pw],
+            stderr=subprocess.DEVNULL, text=True).strip()
+        if check != h:
+            shutil.copy2(bak, sh)
+            print('ERR 密码校验失败，已回滚'); sys.exit(0)
 except Exception:
     pass
 
