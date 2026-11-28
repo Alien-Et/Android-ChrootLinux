@@ -94,7 +94,7 @@ set.sh
 3. Actions 根据标签自动写入 CI 工作区里的 `module.prop`：
    - `version=vX.Y.Z`
    - `versionCode=主版本×10000 + 次版本×100 + 修订号`
-4. Actions 从 Ubuntu 官方在线下载 `ubuntu-base-26.04.1-base-arm64.tar.gz`，用 `SHA256SUMS` 校验，预装 `openssh-server / openssl / python3 / ca-certificates` 后生成 `chroot-linux-ubuntu.tar.xz`
+4. Actions 从 Ubuntu 官方在线下载 `ubuntu-base-26.04.1-base-arm64.tar.gz`，用 `SHA256SUMS` 校验；x86_64 runner 自动安装 qemu 用户态并注册 binfmt，通过 chroot 预装 `openssh-server / openssl / python3 / ca-certificates`，最后以 sudo 打包生成 `chroot-linux-ubuntu.tar.xz`
 5. 构建 zip → 生成 `checksums.txt` → 上传 Release
 
 因此不再需要把 18MB 的 rootfs `.tar.xz` 上传进仓库，`chroot-linux-ubuntu.tar.xz` 只在 CI 运行时生成，并已加入 `.gitignore`。
