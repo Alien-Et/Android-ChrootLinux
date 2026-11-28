@@ -61,6 +61,8 @@ jobs:
         run: bash tools/prepare-rootfs.sh
 
       - name: Build module zip
+        env:
+          CHROOTLINUX_ZIP: ${{ env.ZIP_NAME }}
         run: python3 tools/build-zip.py
 
       - name: Verify zip and write checksums
