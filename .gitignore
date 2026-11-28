@@ -6,4 +6,4 @@
 *.pyc
 __pycache__/
 .DS_Store
-chroot-linux-ubuntu.tar.xz
+chroot-linux-ubuntu.tar.gz

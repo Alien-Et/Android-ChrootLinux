@@ -101,12 +101,12 @@ ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip   Ubuntu 26.04.1 LTS arm64
 3. Actions 根据标签自动写入 CI 工作区里的 `module.prop`：
    - `version=vX.Y.Z`
    - `versionCode=主版本×10000 + 次版本×100 + 修订号`
-4. matrix 并行构建 24.04.5 / 26.04.1：从 Ubuntu 官方在线下载对应 `ubuntu-base-*-base-arm64.tar.gz`，用 `SHA256SUMS` 校验；x86_64 runner 自动安装 qemu 用户态并注册 binfmt，通过 chroot 预装 `openssh-server / openssl / python3 / ca-certificates`，最后以 sudo 打包生成 `chroot-linux-ubuntu.tar.xz`
+4. matrix 并行构建 24.04.5 / 26.04.1：从 Ubuntu 官方在线下载对应 `ubuntu-base-*-base-arm64.tar.gz`，用 `SHA256SUMS` 校验；x86_64 runner 自动安装 qemu 用户态并注册 binfmt，通过 chroot 预装 `openssh-server / openssl / python3 / ca-certificates`，最后以 sudo 打包生成 `chroot-linux-ubuntu.tar.gz`
 5. 每个版本写入完整版本标记 `rootfs-version.txt`，zip 内 `module.prop` 描述会显示完整 Ubuntu 版本号
 6. 构建 zip 时按 matrix 的 `ZIP_NAME` 输出对应文件（`build-zip.py` 优先读 `CHROOTLINUX_ZIP`，其次读 `ZIP_NAME`），避免两个版本互相覆盖
 7. 发布任务会检出当前标签，`gh release create --verify-tag` 在本地校验标签后创建 Release，并上传两个 zip 与 `checksums.txt`
 
-因此不再需要把 18MB 的 rootfs `.tar.xz` 上传进仓库，`chroot-linux-ubuntu.tar.xz` 只在 CI 运行时生成，并已加入 `.gitignore`。
+因此不再需要把 rootfs `.tar.gz` 上传进仓库，`chroot-linux-ubuntu.tar.gz` 只在 CI 运行时生成，并已加入 `.gitignore`。
 
 ## 开源协议与出处
 

@@ -33,7 +33,7 @@ valid_name() {
     local n="$1"
     case "$n" in
         */*|..*) return 1 ;;
-        ubuntu-*.tar.xz|ubuntu-*.tar.gz|pre-rollback-*.tar.xz|pre-rollback-*.tar.gz) return 0 ;;
+        ubuntu-*.tar.gz|pre-rollback-*.tar.gz) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -107,7 +107,7 @@ case "$ACTION" in
     list)
         mkdir -p "$BAK_DIR" 2>/dev/null
         OUT="EMPTY=1"
-        for f in "$BAK_DIR"/*.tar.xz "$BAK_DIR"/*.tar.gz; do
+        for f in "$BAK_DIR"/*.tar.gz; do
             [ -f "$f" ] || continue
             n=${f##*/}
             v=$(read_label "$n")

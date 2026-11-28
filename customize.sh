@@ -279,9 +279,9 @@ STAGE_DIR="$LINUX_DIR/.rootfs_stage"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
 if [ -n "$_bb" ]; then
-    "$_bb" tar -xf "$MODPATH/$tar_name.tar.xz" -C "$STAGE_DIR"
+    "$_bb" tar -xf "$MODPATH/$tar_name.tar.gz" -C "$STAGE_DIR"
 else
-    tar -xf "$MODPATH/$tar_name.tar.xz" -C "$STAGE_DIR"
+    tar -xf "$MODPATH/$tar_name.tar.gz" -C "$STAGE_DIR"
 fi
 if [ $? -ne 0 ] || [ ! -d "$STAGE_DIR/$rootfs_dir/usr/bin" ]; then
     rm -rf "$STAGE_DIR"
@@ -361,7 +361,7 @@ else
 fi
 
 rm -rf "$STAGE_DIR"
-rm -f $MODPATH/*.xz
+rm -f "$MODPATH/$tar_name.tar.gz"
 
 # ── 用户持久区初始化（rootfs 之外，升级不丢）──
 # 布局：$LINUX_DIR/{root_home,workspace,usr_local,opt,etc_ssh}
@@ -563,7 +563,7 @@ else
     fi
 fi
 
-rm -f $MODPATH/*.xz 2>/dev/null
+rm -f "$MODPATH/$tar_name.tar.gz" 2>/dev/null
 
 ui_print "- 安装完成！"
 ui_print ""

@@ -10,7 +10,7 @@ FILES = [
     'NOTICE.md',
     'META-INF/com/google/android/update-binary',
     'META-INF/com/google/android/updater-script',
-    'chroot-linux-ubuntu.tar.xz',
+    'chroot-linux-ubuntu.tar.gz',
     'customize.sh',
     'functions.sh',
     'module.prop',
@@ -40,12 +40,12 @@ FILES = [
     'docs/09.KSU-WebUI.md',
     'docs/10.总结.md',
 ]
-STORE = {'chroot-linux-ubuntu.tar.xz'}
+STORE = {'chroot-linux-ubuntu.tar.gz'}
 
 missing = [f for f in FILES if not os.path.isfile(os.path.join(HERE, f))]
 if missing:
-    if 'chroot-linux-ubuntu.tar.xz' in missing:
-        raise SystemExit('MISSING rootfs: 请先运行 tools/prepare-rootfs.sh 生成 chroot-linux-ubuntu.tar.xz')
+    if 'chroot-linux-ubuntu.tar.gz' in missing:
+        raise SystemExit('MISSING rootfs: 请先运行 tools/prepare-rootfs.sh 生成 chroot-linux-ubuntu.tar.gz')
     raise SystemExit('MISSING: ' + ' '.join(missing))
 if os.path.exists(OUT):
     os.remove(OUT)

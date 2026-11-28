@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 从 Ubuntu 官方下载 ubuntu-base arm64 rootfs，装好 SSH 工作区需要的包，
-# 再按模块要求打包成 chroot-linux-ubuntu.tar.xz（顶层目录 rootfs-ubuntu）。
+# 再按模块要求打包成 chroot-linux-ubuntu.tar.gz（顶层目录 rootfs-ubuntu）。
 # GitHub Actions x86_64 runner 用 qemu 用户态模拟；本机 aarch64 直接 chroot。
 set -euo pipefail
 
@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$HERE/.rootfs-build"
 STAGE="$WORK/stage"
 ROOTFS="$STAGE/rootfs-ubuntu"
-OUT="$HERE/chroot-linux-ubuntu.tar.xz"
+OUT="$HERE/chroot-linux-ubuntu.tar.gz"
 
 if [ "$(id -u)" -eq 0 ]; then
     SUDO=()
@@ -113,7 +113,7 @@ APTEOF
 cleanup_mounts
 trap - EXIT
 
-"${SUDO[@]}" tar -cJf "$OUT" -C "$STAGE" rootfs-ubuntu
+"${SUDO[@]}" tar -czf "$OUT" -C "$STAGE" rootfs-ubuntu
 "${SUDO[@]}" chmod 644 "$OUT"
 "${SUDO[@]}" rm -rf "$WORK"
 
