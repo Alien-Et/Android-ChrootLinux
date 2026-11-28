@@ -97,6 +97,11 @@ trap cleanup_mounts EXIT
 "${SUDO[@]}" chroot "$ROOTFS" /bin/bash -lc '
     set -e
     export DEBIAN_FRONTEND=noninteractive
+    apt-get -o Acquire::AllowInsecureRepositories=true \
+            -o Acquire::AllowDowngradeToInsecureRepositories=true update || true
+    apt-get -o Acquire::AllowInsecureRepositories=true \
+            -o APT::Get::AllowUnauthenticated=true \
+            install -y --no-install-recommends gnupg gpgv
     apt-get update
     apt-get install -y --no-install-recommends \
         openssh-server openssl python3 ca-certificates
