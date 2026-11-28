@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 从 Ubuntu 官方下载 ubuntu-base arm64 rootfs，装好 SSH 工作区需要的包，
 # 再按模块要求打包成 chroot-linux-ubuntu.tar.xz（顶层目录 rootfs-ubuntu）。
-# GitHub Actions x86_64 runner 用 qemu-user-static；本机 aarch64 直接 chroot。
+# GitHub Actions x86_64 runner 用 qemu 用户态模拟；本机 aarch64 直接 chroot。
 set -euo pipefail
 
 BASE_VERSION="${UBUNTU_BASE_VERSION:-26.04.1}"
@@ -14,9 +14,9 @@ ROOTFS="$STAGE/rootfs-ubuntu"
 OUT="$HERE/chroot-linux-ubuntu.tar.xz"
 
 if [ "$(id -u)" -eq 0 ]; then
-    SUDO=""
+    SUDO=()
 elif command -v sudo >/dev/null 2>&1; then
-    SUDO=sudo
+    SUDO=(sudo)
 else
     echo "需要 root 或 sudo" >&2
     exit 1
@@ -29,10 +29,40 @@ case "$HOST_ARCH" in
     *) echo "不支持的宿主架构: $HOST_ARCH" >&2; exit 1 ;;
 esac
 
-$SUDO apt-get update
-$SUDO apt-get install -y ca-certificates curl coreutils xz-utils tar
+"${SUDO[@]}" apt-get update
+"${SUDO[@]}" apt-get install -y ca-certificates curl coreutils xz-utils tar
+
+QEMU_HOST_BIN=""
 if [ "$USE_QEMU" -eq 1 ]; then
-    $SUDO apt-get install -y qemu-user-static binfmt-support
+    QEMU_PKG=""
+    for cand in qemu-user-static qemu-user-binfmt qemu-user-binfmt-hwe; do
+        candidate="$(apt-cache policy "$cand" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
+        if [ -n "$candidate" ] && [ "$candidate" != "(none)" ]; then
+            QEMU_PKG="$cand"
+            break
+        fi
+    done
+    if [ -z "$QEMU_PKG" ]; then
+        echo "找不到可安装的 qemu aarch64 用户态包" >&2
+        exit 1
+    fi
+    echo "QEMU_PKG=$QEMU_PKG"
+    "${SUDO[@]}" apt-get install -y "$QEMU_PKG"
+
+    for cand in /usr/bin/qemu-aarch64-static /usr/bin/qemu-aarch64; do
+        if [ -x "$cand" ]; then
+            QEMU_HOST_BIN="$cand"
+            break
+        fi
+    done
+    if [ -z "$QEMU_HOST_BIN" ]; then
+        QEMU_HOST_BIN="$(dpkg -L "$QEMU_PKG" 2>/dev/null | grep -E '/qemu-aarch64(-static)?$' | head -n1 || true)"
+    fi
+    if [ -z "$QEMU_HOST_BIN" ] || [ ! -x "$QEMU_HOST_BIN" ]; then
+        echo "找不到 qemu-aarch64 可执行文件" >&2
+        exit 1
+    fi
+    echo "QEMU_HOST_BIN=$QEMU_HOST_BIN"
 fi
 
 rm -rf "$WORK"
@@ -45,31 +75,27 @@ if [ -z "$EXPECTED" ]; then
     exit 1
 fi
 curl -fsSL -o "$WORK/$ARCHIVE" "$BASE_URL/$ARCHIVE"
-echo "$EXPECTED  $WORK/$ARCHIVE" | $SUDO sha256sum -c -
+echo "$EXPECTED  $WORK/$ARCHIVE" | "${SUDO[@]}" sha256sum -c -
 
 tar -xzf "$WORK/$ARCHIVE" -C "$ROOTFS"
 [ -d "$ROOTFS/usr/bin" ] || { echo "rootfs 结构异常" >&2; exit 1; }
-
-if [ "$USE_QEMU" -eq 1 ]; then
-    cp /usr/bin/qemu-aarch64-static "$ROOTFS/usr/bin/"
-fi
 cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
 
 cleanup_mounts() {
-    $SUDO umount "$ROOTFS/dev/pts" 2>/dev/null || true
-    $SUDO umount "$ROOTFS/dev" 2>/dev/null || true
-    $SUDO umount "$ROOTFS/sys" 2>/dev/null || true
-    $SUDO umount "$ROOTFS/proc" 2>/dev/null || true
+    "${SUDO[@]}" umount "$ROOTFS/dev/pts" 2>/dev/null || true
+    "${SUDO[@]}" umount "$ROOTFS/dev" 2>/dev/null || true
+    "${SUDO[@]}" umount "$ROOTFS/sys" 2>/dev/null || true
+    "${SUDO[@]}" umount "$ROOTFS/proc" 2>/dev/null || true
 }
 trap cleanup_mounts EXIT
 
-$SUDO mount --bind /proc "$ROOTFS/proc"
-$SUDO mount --bind /sys "$ROOTFS/sys"
-$SUDO mount --bind /dev "$ROOTFS/dev"
-$SUDO mount --bind /dev/pts "$ROOTFS/dev/pts"
+"${SUDO[@]}" mount --bind /proc "$ROOTFS/proc"
+"${SUDO[@]}" mount --bind /sys "$ROOTFS/sys"
+"${SUDO[@]}" mount --bind /dev "$ROOTFS/dev"
+"${SUDO[@]}" mount --bind /dev/pts "$ROOTFS/dev/pts"
 
 if [ "$USE_QEMU" -eq 1 ]; then
-    $SUDO chroot "$ROOTFS" /usr/bin/qemu-aarch64-static /bin/bash -lc '
+    "${SUDO[@]}" "$QEMU_HOST_BIN" -L "$ROOTFS" /bin/bash -lc '
         set -e
         export DEBIAN_FRONTEND=noninteractive
         apt-get update
@@ -79,7 +105,7 @@ if [ "$USE_QEMU" -eq 1 ]; then
         rm -rf /var/lib/apt/lists/*
     '
 else
-    $SUDO chroot "$ROOTFS" /bin/bash -lc '
+    "${SUDO[@]}" chroot "$ROOTFS" /bin/bash -lc '
         set -e
         export DEBIAN_FRONTEND=noninteractive
         apt-get update
@@ -93,7 +119,6 @@ fi
 cleanup_mounts
 trap - EXIT
 
-rm -f "$ROOTFS/usr/bin/qemu-aarch64-static"
 tar -cJf "$OUT" -C "$STAGE" rootfs-ubuntu
 rm -rf "$WORK"
 
