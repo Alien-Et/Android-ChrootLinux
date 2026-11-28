@@ -12,13 +12,25 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  UBUNTU_BASE_VERSION: 26.04.1
-  ZIP_NAME: ChrootLinux-Ubuntu26.0.zip
-
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ver: 24.04.5
+            label: Ubuntu 24.04.5 LTS arm64
+            zip: ChrootLinux-Ubuntu24.0.zip
+          - ver: 26.04.1
+            label: Ubuntu 26.04.1 LTS arm64
+            zip: ChrootLinux-Ubuntu26.0.zip
+
+    env:
+      UBUNTU_BASE_VERSION: ${{ matrix.ver }}
+      ROOTFS_LABEL: ${{ matrix.label }}
+      ZIP_NAME: ${{ matrix.zip }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,7 +41,7 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::标签必须是 vX.Y.Z，例如 v1.2.1，当前是 $TAG"
+            echo "::error::标签必须是 vX.Y.Z，例如 v1.3.0，当前是 $TAG"
             exit 1
           fi
           VER="${TAG#v}"
@@ -37,12 +49,14 @@ jobs:
           VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           sed -i "s/^version=.*/version=$TAG/" module.prop
           sed -i "s/^versionCode=.*/versionCode=$VERSION_CODE/" module.prop
+          sed -i "s/^description=.*/description=连接IP:端口（安装后自动写入本描述）,用户root［$ROOTFS_LABEL］/" module.prop
+          printf '%s\n' "$ROOTFS_LABEL" > rootfs-version.txt
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "VERSION=$VER" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-          echo "SYNCED version=$TAG versionCode=$VERSION_CODE"
+          echo "SYNCED version=$TAG versionCode=$VERSION_CODE rootfs=$ROOTFS_LABEL"
 
-      - name: Prepare Ubuntu 26.04.1 arm64 rootfs
+      - name: Prepare Ubuntu ${{ matrix.ver }} arm64 rootfs
         shell: bash
         run: bash tools/prepare-rootfs.sh
 
@@ -63,18 +77,48 @@ jobs:
               names = z.namelist()
           if bad:
               raise SystemExit('bad zip entry: ' + bad)
-          if len(names) != 31:
-              raise SystemExit(f'expected 31 entries, got {len(names)}')
+          if len(names) != 33:
+              raise SystemExit(f'expected 33 entries, got {len(names)}')
           print('ZIP_OK entries=%d' % len(names))
           PY
-          sha256sum "$ZIP" > checksums.txt
-          md5sum "$ZIP" >> checksums.txt
-          cat checksums.txt
+          sha256sum "$ZIP" > "checksums-$UBUNTU_BASE_VERSION.txt"
+          md5sum "$ZIP" >> "checksums-$UBUNTU_BASE_VERSION.txt"
+          cat "checksums-$UBUNTU_BASE_VERSION.txt"
 
-      - name: Generate release notes
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChrootLinux-${{ github.ref_name }}-Ubuntu${{ matrix.ver }}
+          path: |
+            ${{ env.ZIP_NAME }}
+            checksums-${{ env.UBUNTU_BASE_VERSION }}.txt
+          retention-days: 30
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Merge checksums and generate release notes
         shell: bash
         run: |
           set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::标签必须是 vX.Y.Z，例如 v1.3.0，当前是 $TAG"
+            exit 1
+          fi
+          VER="${TAG#v}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          mkdir -p dist
+          find artifacts -type f -name '*.zip' -exec cp {} dist/ \;
+          : > dist/checksums.txt
+          cat artifacts/*/checksums-*.txt | sort >> dist/checksums.txt
           {
             echo "## ChrootLinux $TAG"
             echo
@@ -85,31 +129,24 @@ jobs:
             echo "- module.prop：\`version=$TAG\`"
             echo "- module.prop：\`versionCode=$VERSION_CODE\`"
             echo
-            echo "### 安装"
-            echo "- 下载 \`$ZIP_NAME\`"
-            echo "- 在 KernelSU / Magisk / APatch 中安装"
-            echo "- 连接信息（IP / 端口 / 密码）在模块描述里查看"
+            echo "### 可选安装包"
+            echo "- \`ChrootLinux-Ubuntu24.0.zip\`：Ubuntu 24.04.5 LTS arm64 rootfs"
+            echo "- \`ChrootLinux-Ubuntu26.0.zip\`：Ubuntu 26.04.1 LTS arm64 rootfs"
+            echo "- 两个 zip 的模块脚本相同，区别只在内置 rootfs 版本"
+            echo "- 在 KernelSU / Magisk / APatch 中安装；安装界面可用音量键选择增量安装 / 替换安装 / 跳过 rootfs"
+            echo "- 连接信息（IP / 端口 / 密码）在模块描述和 WebUI 中查看"
             echo
             echo "### 包含"
-            echo "- Ubuntu $UBUNTU_BASE_VERSION LTS arm64 rootfs（CI 在线获取，SHA256 校验）"
-            echo "- 预装 openssh-server / openssl / python3 / ca-certificates"
+            echo "- GitHub Actions 在线下载 Ubuntu Base，校验 SHA256，预装 openssh-server / openssl / python3 / ca-certificates"
             echo "- KernelSU / APatch WebUI"
-            echo "- 启动 / 停止 / 改密码 / 文件管理 / SSH 日志"
+            echo "- 启动 / 停止 / 改密码 / 文件管理 / SSH 日志 / RootFS 备份管理"
             echo
             echo "### 校验"
             echo '```text'
-            cat checksums.txt
+            cat dist/checksums.txt
             echo '```'
-          } > release-notes.md
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ChrootLinux-${{ github.ref_name }}
-          path: |
-            ${{ env.ZIP_NAME }}
-            checksums.txt
-          retention-days: 30
+          } > dist/release-notes.md
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Create GitHub Release
         env:
@@ -117,10 +154,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP="$ZIP_NAME"
           gh release create "$TAG" \
-            "$ZIP" \
-            "checksums.txt" \
+            dist/ChrootLinux-Ubuntu24.0.zip \
+            dist/ChrootLinux-Ubuntu26.0.zip \
+            dist/checksums.txt \
             --title "ChrootLinux $TAG" \
-            --notes-file release-notes.md \
+            --notes-file dist/release-notes.md \
             --verify-tag

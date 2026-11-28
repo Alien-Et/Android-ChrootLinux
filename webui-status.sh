@@ -28,12 +28,18 @@ pgrep -f "sshd -D -p" >/dev/null 2>&1 && R=1
 N=$(awk 'index($2,"/data/local/linux/ubuntu")==1' /proc/mounts 2>/dev/null | wc -l | tr -d ' ')
 [ -z "$N" ] && N=0
 
+OS=""
+[ -f /data/local/linux/rootfs-version.txt ] && OS=$(tr -d '\r\n' < /data/local/linux/rootfs-version.txt 2>/dev/null)
+[ -z "$OS" ] && [ -r /data/local/linux/ubuntu/etc/os-release ] && OS=$(grep '^PRETTY_NAME=' /data/local/linux/ubuntu/etc/os-release 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')
+[ -z "$OS" ] && OS="未知"
+
 OUT="RUN=$R
 PORT=$P
 USER=$U
 PW=$W
 LAN=$LAN
-MNT=$N"
+MNT=$N
+OS=$OS"
 
 if [ -n "$WEBUI_B64" ]; then
     printf '%s' "$OUT" | base64 | tr -d '\n'

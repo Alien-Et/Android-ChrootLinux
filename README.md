@@ -1,6 +1,6 @@
 # ChrootLinux
 
-在 Android 上以真 chroot 方式运行 **Ubuntu 26.04.1 LTS (arm64)**，通过 SSH 使用，并把 Android 的命令行能力（`am` / `pm` / `cmd` / `dumpsys` / `input` / `screencap` / `logcat`）桥接进 Linux。
+在 Android 上以真 chroot 方式运行 **Ubuntu 24.04.5 LTS / 26.04.1 LTS (arm64)**，通过 SSH 使用，并把 Android 的命令行能力（`am` / `pm` / `cmd` / `dumpsys` / `input` / `screencap` / `logcat`）桥接进 Linux。
 
 - 支持 Magisk / KernelSU / APatch
 - 共享 Android 内核与 binder，无 proot 拦截开销
@@ -14,12 +14,14 @@
 - 密码可随时在 WebUI 里改（状态页「密码」行右侧「修改」），改完立即生效、无需重启 SSH
 - `/data` 白名单挂载：应用目录只读，仅 `media`、`local/tmp` 可写
 - 厂商分区（`system_ext` / `product` / `my_*` / `*_dlkm`）只读挂载，`screencap`、`app_process` 可用
+- 安装界面音量键选择「增量 / 替换 / 跳过」：跨版本建议替换安装，旧 rootfs 自动打包为 bak
+- WebUI 显示当前 chroot 系统版本，并可管理 RootFS 备份（删除 / 回滚）
 - 安装时自动停止运行中的 chroot，支持 `/data/local/linux/.no_auto_stop` 保护长任务
 - `set.sh` 一键修复 DNS / SSH / Android 兼容组
 
 ## 安装
 
-1. 在 KernelSU / Magisk / APatch 中安装 `ChrootLinux-Ubuntu26.0.zip`
+1. 在 KernelSU / Magisk / APatch 中安装 `ChrootLinux-Ubuntu24.0.zip`（Ubuntu 24.04.5 LTS）或 `ChrootLinux-Ubuntu26.0.zip`（Ubuntu 26.04.1 LTS）
 2. 安装完成后，模块描述里会显示 `连接<IP>:<端口>,用户root,密码:<密码>`
 3. 连接：
 
@@ -66,7 +68,7 @@ set.sh
 | 篇 | 内容 |
 |---|---|
 | [01 整体架构](docs/01.整体架构.md) | 目录布局、文件职责、三条执行链、挂载顺序 |
-| [02 安装流程](docs/02.安装流程.md) | customize.sh 全流程、增量安装、随机端口密码 |
+| [02 安装流程](docs/02.安装流程.md) | customize.sh 全流程、增量/替换/跳过三种安装模式、随机端口密码 |
 | [03 启动与停止](docs/03.启动与停止.md) | service / start / stop 三条链路 |
 | [04 挂载体系](docs/04.挂载体系.md) | dev、Android 桥接、/data 白名单、厂商分区、持久区 |
 | [05 持久化设计](docs/05.持久化设计.md) | 五个持久目录、host key 生命周期 |
@@ -85,17 +87,23 @@ set.sh
 
 ## 自动打包与发布
 
-仓库带 GitHub Actions：推送 `v*` 标签后，自动生成 `ChrootLinux-Ubuntu26.0.zip` 并发布到 Release。
+仓库带 GitHub Actions：推送 `v*` 标签后，自动生成两个 zip 并发布到同一个 Release：
+
+```text
+ChrootLinux-Ubuntu24.0.zip   Ubuntu 24.04.5 LTS arm64
+ChrootLinux-Ubuntu26.0.zip   Ubuntu 26.04.1 LTS arm64
+```
 
 流程：
 
-1. 打标签并推送：`git tag v1.2.1 && git push origin v1.2.1`
+1. 打标签并推送：`git tag v1.3.0 && git push origin v1.3.0`
 2. Actions 校验标签格式必须为 `vX.Y.Z`
 3. Actions 根据标签自动写入 CI 工作区里的 `module.prop`：
    - `version=vX.Y.Z`
    - `versionCode=主版本×10000 + 次版本×100 + 修订号`
-4. Actions 从 Ubuntu 官方在线下载 `ubuntu-base-26.04.1-base-arm64.tar.gz`，用 `SHA256SUMS` 校验；x86_64 runner 自动安装 qemu 用户态并注册 binfmt，通过 chroot 预装 `openssh-server / openssl / python3 / ca-certificates`，最后以 sudo 打包生成 `chroot-linux-ubuntu.tar.xz`
-5. 构建 zip → 生成 `checksums.txt` → 上传 Release
+4. matrix 并行构建 24.04.5 / 26.04.1：从 Ubuntu 官方在线下载对应 `ubuntu-base-*-base-arm64.tar.gz`，用 `SHA256SUMS` 校验；x86_64 runner 自动安装 qemu 用户态并注册 binfmt，通过 chroot 预装 `openssh-server / openssl / python3 / ca-certificates`，最后以 sudo 打包生成 `chroot-linux-ubuntu.tar.xz`
+5. 每个版本写入完整版本标记 `rootfs-version.txt`，zip 内 `module.prop` 描述会显示完整 Ubuntu 版本号
+6. 构建 zip → 合并 `checksums.txt` → 一次性创建 Release，上传两个 zip
 
 因此不再需要把 18MB 的 rootfs `.tar.xz` 上传进仓库，`chroot-linux-ubuntu.tar.xz` 只在 CI 运行时生成，并已加入 `.gitignore`。
 

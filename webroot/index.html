@@ -272,7 +272,9 @@
     <section class="glass card">
       <div class="row pwwrap"><span>用户名</span><b id="user">root</b><span class="rowbtns"><button class="btn mini" id="btn-copy-user">复制</button></span></div>
       <div class="row pwwrap"><span>密码</span><b id="pw">—</b><span class="rowbtns"><button class="btn mini" id="btn-copy">复制</button><button class="btn mini" id="btn-pw-edit">修改</button></span></div>
+      <div class="row"><span>系统版本</span><b id="osver">—</b></div>
       <div class="row"><span>挂载点</span><b id="mnt">—</b><button class="btn mini" id="btn-mounts">查看</button></div>
+      <div class="row"><span>RootFS 备份</span><b id="bakcount">—</b><button class="btn mini" id="btn-baks">管理</button></div>
     </section>
 
     <section class="actions">
@@ -374,6 +376,20 @@
     <div class="sheet-actions horiz">
       <button class="btn primary" id="btn-pw-ok">确认修改</button>
       <button class="btn" id="psheet-close">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- RootFS 备份弹层 -->
+<div class="sheet" id="bsheet">
+  <div class="mask" id="bsheet-mask"></div>
+  <div class="panel">
+    <h3>RootFS 备份</h3>
+    <div class="sub" id="bsheet-sub">替换安装 / 回滚前会自动打包旧系统</div>
+    <div class="mlist" id="baklist"><div class="empty">加载中…</div></div>
+    <div class="sheet-actions horiz">
+      <button class="btn" id="brefresh">刷新</button>
+      <button class="btn" id="bclose">关闭</button>
     </div>
   </div>
 </div>
@@ -536,6 +552,7 @@
     el("user").textContent = s.USER || "root";
     el("user").dataset.user = s.USER || "root";
     el("mnt").textContent = (s.MNT || "0") + (running ? " 个挂载点" : "（应为 0）");
+    el("osver").textContent = s.OS || "—";
     el("btn-mounts").hidden = !running;
 
     var tg = el("btn-toggle");
@@ -640,6 +657,77 @@
       btn.disabled = false; btn.textContent = "确认修改";
     }
   };
+
+  /* ---------- RootFS 备份弹层 ---------- */
+  function closeBaks() { el("bsheet").classList.remove("on"); }
+  el("bclose").onclick = closeBaks;
+  el("bsheet-mask").onclick = closeBaks;
+
+  function parseBaks(txt) {
+    var items = [];
+    splitRows(txt).forEach(function (l) {
+      if (l.indexOf("BAK=") !== 0) return;
+      var p = l.slice(4).split("|");
+      if (p.length < 3) return;
+      items.push({ name: p[0], ver: p[1] || "未知版本", size: Number(p[2]) || 0 });
+    });
+    return items;
+  }
+
+  async function loadBaks() {
+    el("baklist").innerHTML = '<div class="empty">加载中…</div>';
+    var raw = await sh(scriptCall("webui-baks.sh", "list"));
+    if (raw === null) { el("baklist").innerHTML = '<div class="empty">无 KSU 接口</div>'; return; }
+    var out = decodeOut(raw, "");
+    if (out.indexOf("ERR=") === 0) { el("baklist").innerHTML = '<div class="empty">' + out.slice(4) + '</div>'; return; }
+    var items = parseBaks(out);
+    el("bakcount").textContent = items.length ? (items.length + " 个") : "无";
+    el("bsheet-sub").textContent = items.length ? ("共 " + items.length + " 个，可删除或回滚") : "暂无备份";
+    if (!items.length) { el("baklist").innerHTML = '<div class="empty">暂无 RootFS 备份</div>'; return; }
+    items.sort(function (a,b) { return b.name.localeCompare(a.name); });
+    el("baklist").innerHTML = "";
+    items.forEach(function (it) {
+      var d = document.createElement("div");
+      d.className = "mitem";
+      d.innerHTML = '<div class="mpath"></div><div class="rowbtns"></div>';
+      var path = d.querySelector(".mpath");
+      var name = document.createElement("b");
+      name.textContent = it.name;
+      var meta = document.createElement("div");
+      meta.className = "fmeta";
+      meta.textContent = it.ver + " · " + fmtSize(it.size);
+      path.appendChild(name); path.appendChild(meta);
+
+      var btns = d.querySelector(".rowbtns");
+      var rb = document.createElement("button");
+      rb.className = "btn mini"; rb.textContent = "回滚";
+      rb.onclick = async function () {
+        if (!confirm("回滚会先备份当前系统，然后停止 chroot 并用所选备份替换 rootfs。继续？")) return;
+        toast("正在回滚…");
+        var r = await sh(scriptCall("webui-baks.sh", "rollback:" + it.name));
+        var o = decodeOut(r, "");
+        toast(o.indexOf("OK=") >= 0 ? "回滚完成" : (o.indexOf("ERR=") >= 0 ? o.slice(o.indexOf("ERR=") + 4) : "回滚失败"));
+        await loadBaks(); await refresh();
+      };
+      var db = document.createElement("button");
+      db.className = "btn mini danger"; db.textContent = "删除";
+      db.onclick = async function () {
+        if (!confirm("删除这个 RootFS 备份？此操作不可恢复。")) return;
+        var r = await sh(scriptCall("webui-baks.sh", "delete:" + it.name));
+        var o = decodeOut(r, "");
+        toast(o.indexOf("OK=") >= 0 ? "已删除" : (o.indexOf("ERR=") >= 0 ? o.slice(o.indexOf("ERR=") + 4) : "删除失败"));
+        await loadBaks();
+      };
+      btns.appendChild(rb); btns.appendChild(db);
+      el("baklist").appendChild(d);
+    });
+  }
+
+  el("btn-baks").onclick = async function () {
+    el("bsheet").classList.add("on");
+    await loadBaks();
+  };
+  el("brefresh").onclick = loadBaks;
 
   /* ---------- 挂载点弹层 ---------- */
   function closeMounts() { el("msheet").classList.remove("on"); }

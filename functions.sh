@@ -280,8 +280,13 @@ update_module_desc() {
     _pw=$($busybox cat "${MODULE_DIR:-$MODPATH}/chroot-password.txt" 2>/dev/null | $busybox tr -d ' \r\n')
     [ -z "$_pw" ] && _pw="见模块目录 chroot-password.txt"
     if [ "$_ip" = "127.0.0.1" ]; then _tag="仅本机"; else _tag="局域网"; fi
+    _os=""
+    [ -f /data/local/linux/rootfs-version.txt ] && _os=$($busybox cat /data/local/linux/rootfs-version.txt 2>/dev/null | $busybox tr -d ' \r\n')
+    [ -z "$_os" ] && [ -f "${MODULE_DIR:-$MODPATH}/rootfs-version.txt" ] && _os=$($busybox cat "${MODULE_DIR:-$MODPATH}/rootfs-version.txt" 2>/dev/null | $busybox tr -d ' \r\n')
+    [ -z "$_os" ] && [ -r /data/local/linux/ubuntu/etc/os-release ] && _os=$($busybox grep '^PRETTY_NAME=' /data/local/linux/ubuntu/etc/os-release 2>/dev/null | $busybox head -1 | $busybox cut -d= -f2- | $busybox tr -d '"')
+    [ -z "$_os" ] && _os="Ubuntu 26.04.1 LTS arm64"
     $busybox sed -i '/^description=/d' "$_mp" 2>/dev/null
-    echo "description=连接$_ip:$_port($_tag),用户root,密码:$_pw［Ubuntu 26.04.1 LTS arm64］" >> "$_mp"
+    echo "description=连接$_ip:$_port($_tag),用户root,密码:$_pw［$_os］" >> "$_mp"
 }
 
 #==================== /data 挂载策略 ===================

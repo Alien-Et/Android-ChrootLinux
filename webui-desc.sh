@@ -19,8 +19,14 @@ done
 
 if [ -n "$LAN" ]; then I="$LAN"; T="局域网"; else I="127.0.0.1"; T="仅本机"; fi
 
+OS=""
+[ -f /data/local/linux/rootfs-version.txt ] && OS=$(tr -d '\r\n' < /data/local/linux/rootfs-version.txt 2>/dev/null)
+[ -z "$OS" ] && [ -f "$M/rootfs-version.txt" ] && OS=$(tr -d '\r\n' < "$M/rootfs-version.txt" 2>/dev/null)
+[ -z "$OS" ] && [ -r /data/local/linux/ubuntu/etc/os-release ] && OS=$(grep '^PRETTY_NAME=' /data/local/linux/ubuntu/etc/os-release 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')
+[ -z "$OS" ] && OS="Ubuntu 26.04.1 LTS arm64"
+
 sed -i '/^description=/d' "$M/module.prop" 2>/dev/null
-echo "description=连接$I:$P($T),用户root,密码:$W［Ubuntu 26.04.1 LTS arm64］" >> "$M/module.prop"
+echo "description=连接$I:$P($T),用户root,密码:$W［$OS］" >> "$M/module.prop"
 
 OUT="DESC=$I:$P($T)
 LAN=$LAN

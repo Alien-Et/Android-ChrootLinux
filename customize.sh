@@ -20,6 +20,18 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 #设置基础路径
 LINUX_DIR=/data/local/linux
 mnt=$LINUX_DIR/$rootfs_name
+BAK_DIR="$LINUX_DIR/bak"
+
+# 展示用 rootfs 版本：优先取 zip 内 rootfs-version.txt，其次取已安装 rootfs 的 os-release
+get_rootfs_label() {
+    local _label="" _f="${1:-$mnt}/etc/os-release"
+    [ -f "$MODPATH/rootfs-version.txt" ] && _label=$(tr -d '\r\n' < "$MODPATH/rootfs-version.txt" 2>/dev/null)
+    [ -z "$_label" ] && [ -f "$LINUX_DIR/rootfs-version.txt" ] && _label=$(tr -d '\r\n' < "$LINUX_DIR/rootfs-version.txt" 2>/dev/null)
+    [ -z "$_label" ] && [ -r "$_f" ] && _label=$(grep '^PRETTY_NAME=' "$_f" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')
+    [ -z "$_label" ] && _label="Ubuntu 26.04.1 LTS arm64"
+    printf '%s' "$_label"
+}
+ROOTFS_LABEL=$(get_rootfs_label "$mnt")
 
 #创建目录
 mkdir -p $LINUX_DIR
@@ -107,6 +119,98 @@ done
 [ -z "$_bb" ] && _bb=$(command -v busybox 2>/dev/null)
 if [ -n "$_bb" ]; then _CP="$_bb cp"; else _CP="cp"; fi
 
+# ── 安装模式选择 ──
+# 音量下切换，音量上确认。无 getevent / 无按键时 10 秒内自动采用默认项：增量安装。
+# 也可预先写入 /data/local/linux/.install-mode（incremental|replace|skip）做无人值守安装。
+install_mode_label() {
+    case "$1" in
+        incremental) echo "增量安装（保留现有文件，只补缺失）" ;;
+        replace) echo "替换安装（旧 rootfs 打包为 bak，然后部署新系统）" ;;
+        skip) echo "跳过 rootfs（只安装模块更新，不安装/替换 rootfs）" ;;
+        *) echo "未知" ;;
+    esac
+}
+
+read_install_key() {
+    local _k=""
+    if [ -n "$_bb" ] && [ -x /system/bin/getevent ]; then
+        _k=$($_bb timeout 1 /system/bin/getevent -ql /dev/input/event* 2>/dev/null | $_bb grep -m1 -E 'KEY_VOLUME(UP|DOWN)' || true)
+    elif command -v getevent >/dev/null 2>&1; then
+        _k=$(getevent -ql /dev/input/event* 2>/dev/null | $_bb grep -m1 -E 'KEY_VOLUME(UP|DOWN)' || true)
+    fi
+    case "$_k" in
+        *KEY_VOLUMEUP*) echo UP ;;
+        *KEY_VOLUMEDOWN*) echo DOWN ;;
+        *) echo NONE ;;
+    esac
+}
+
+choose_install_mode() {
+    local _sel=0 _key _i=0 _confirmed=0 _saved=""
+    INSTALL_MODE="incremental"
+    if [ -f "$LINUX_DIR/.install-mode" ]; then
+        _saved=$(tr -d '\r\n' < "$LINUX_DIR/.install-mode" 2>/dev/null)
+        case "$_saved" in
+            incremental|replace|skip)
+                INSTALL_MODE="$_saved"
+                ui_print "- 已从 $LINUX_DIR/.install-mode 读取安装模式：$(install_mode_label "$INSTALL_MODE")"
+                return 0
+                ;;
+        esac
+    fi
+
+    ui_print ""
+    ui_print "安装模式选择："
+    ui_print "  1. $(install_mode_label incremental)"
+    ui_print "  2. $(install_mode_label replace)"
+    ui_print "  3. $(install_mode_label skip)"
+    ui_print "  音量下切换，音量上确认；10 秒无操作默认：$(install_mode_label incremental)"
+    ui_print "> 当前：$(install_mode_label incremental)"
+    while [ $_i -lt 20 ]; do
+        _key=$(read_install_key)
+        case "$_key" in
+            DOWN)
+                _sel=$(( (_sel + 1) % 3 ))
+                case $_sel in
+                    0) INSTALL_MODE="incremental" ;;
+                    1) INSTALL_MODE="replace" ;;
+                    2) INSTALL_MODE="skip" ;;
+                esac
+                ui_print "> 当前：$(install_mode_label "$INSTALL_MODE")"
+                ;;
+            UP)
+                _confirmed=1
+                break
+                ;;
+        esac
+        sleep 0.5 2>/dev/null || sleep 1
+        _i=$((_i + 1))
+    done
+    [ "$_confirmed" = "1" ] || INSTALL_MODE="incremental"
+    ui_print "- 已选择：$(install_mode_label "$INSTALL_MODE")"
+}
+
+backup_rootfs() {
+    local _src="$1" _label _safe _ts _bak
+    [ -d "$_src/usr/bin" ] || return 0
+    mkdir -p "$BAK_DIR" 2>/dev/null
+    _label=$(get_rootfs_label "$_src")
+    _safe=$(printf '%s' "$_label" | tr -c 'A-Za-z0-9._-' '_')
+    _ts=$(date +%Y%m%d-%H%M%S)
+    _bak="$BAK_DIR/ubuntu-$_safe-$_ts.tar.xz"
+    ui_print "- 替换安装：正在打包旧 rootfs 到 $_bak"
+    if tar -cJf "$_bak" -C "$LINUX_DIR" "$rootfs_name"; then
+        printf '%s\n' "$_label" > "$_bak.version" 2>/dev/null
+        ui_print "- 旧 rootfs 已打包为 bak"
+    else
+        rm -f "$_bak" 2>/dev/null
+        abort "! 旧 rootfs 备份失败，安装中止"
+    fi
+}
+
+choose_install_mode
+
+if [ "$INSTALL_MODE" != "skip" ]; then
 # ── 旧目录名兼容：chroot-linux-ubuntu → ubuntu ──
 OLD_MNT="$LINUX_DIR/chroot-linux-ubuntu"
 if [ -d "$OLD_MNT" ]; then
@@ -150,6 +254,11 @@ for _d in "$mnt" "$LINUX_DIR/$rootfs_dir" "$LINUX_DIR/.rootfs_stage"; do
     fi
 done
 ui_print "- 挂载检查通过，无残留"
+
+if [ "$INSTALL_MODE" = "replace" ] && [ -d "$mnt/usr/bin" ]; then
+    backup_rootfs "$mnt"
+    rm -rf "$mnt"
+fi
 
 #解压到暂存目录（不直接铺进 $mnt，避免中途失败留下半成品）
 ui_print "- 正在解压 rootfs 到暂存目录..."
@@ -371,7 +480,7 @@ else
             sed -i '/^description=/d' "$MODPATH/module.prop" 2>/dev/null
             CHROOT_IP=$(get_chroot_ip)
             if [ "$CHROOT_IP" = "127.0.0.1" ]; then CHROOT_TAG="仅本机"; else CHROOT_TAG="局域网"; fi
-            echo "description=连接$CHROOT_IP:$CHROOT_PORT($CHROOT_TAG),用户root,密码:$ROOT_PW［Ubuntu 26.04.1 LTS arm64］" >> "$MODPATH/module.prop"
+            echo "description=连接$CHROOT_IP:$CHROOT_PORT($CHROOT_TAG),用户root,密码:$ROOT_PW［$ROOTFS_LABEL］" >> "$MODPATH/module.prop"
         fi
         #密码存模块安装目录：重装时随模块目录重建，与 chpasswd 的新密码一致
         echo "$ROOT_PW" > "$MODPATH/chroot-password.txt" 2>/dev/null
@@ -420,6 +529,25 @@ else
     fi
 fi
 
+printf '%s\n' "$ROOTFS_LABEL" > "$LINUX_DIR/rootfs-version.txt" 2>/dev/null
+else
+    ui_print "- 跳过 rootfs：不停止、不卸载、不安装系统，仅更新模块文件"
+    OLD_MODULE=/data/adb/modules/ChrootLinux
+    if [ -d "$OLD_MODULE" ] && [ "$OLD_MODULE" != "$MODPATH" ]; then
+        for _f in chroot.conf chroot-password.txt; do
+            [ -f "$OLD_MODULE/$_f" ] && cp -f "$OLD_MODULE/$_f" "$MODPATH/$_f" 2>/dev/null
+        done
+        _old_desc=$(grep '^description=' "$OLD_MODULE/module.prop" 2>/dev/null | head -1)
+        if [ -n "$_old_desc" ] && [ -f "$MODPATH/module.prop" ]; then
+            sed -i '/^description=/d' "$MODPATH/module.prop" 2>/dev/null
+            echo "$_old_desc" >> "$MODPATH/module.prop"
+        fi
+        ui_print "- 已保留旧模块的连接配置与描述"
+    fi
+fi
+
+rm -f $MODPATH/*.xz 2>/dev/null
+
 ui_print "- 安装完成！"
 ui_print ""
 ui_print "启动 Linux:"
@@ -449,7 +577,9 @@ set_perm $MODPATH/start-$tar_name.sh 0 0 0755
 set_perm $MODPATH/stop-$tar_name.sh 0 0 0755
 set_perm $MODPATH/functions.sh 0 0 0644
 set_perm $MODPATH/set.sh 0 0 0755
-set_perm $mnt/usr/bin/set.sh 0 0 0755
+if [ "$INSTALL_MODE" != "skip" ] && [ -f "$mnt/usr/bin/set.sh" ]; then
+    set_perm $mnt/usr/bin/set.sh 0 0 0755
+fi
 #WebUI 辅助脚本（状态采集/列目录/同步模块描述）
 set_perm $MODPATH/webui-status.sh 0 0 0755
 set_perm $MODPATH/webui-ls.sh 0 0 0755
@@ -457,6 +587,7 @@ set_perm $MODPATH/webui-log.sh 0 0 0755
 set_perm $MODPATH/webui-mounts.sh 0 0 0755
 set_perm $MODPATH/webui-desc.sh 0 0 0755
 set_perm $MODPATH/webui-account.sh 0 0 0755
+set_perm $MODPATH/webui-baks.sh 0 0 0755
 
 #默认权限请勿删除
 set_perm $MODPATH/service.sh 0 0 0755
