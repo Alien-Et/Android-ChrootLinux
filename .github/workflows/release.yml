@@ -79,8 +79,8 @@ jobs:
               names = z.namelist()
           if bad:
               raise SystemExit('bad zip entry: ' + bad)
-          if len(names) != 33:
-              raise SystemExit(f'expected 33 entries, got {len(names)}')
+          if len(names) != 34:
+              raise SystemExit(f'expected 34 entries, got {len(names)}')
           print('ZIP_OK entries=%d' % len(names))
           PY
           sha256sum "$ZIP" > "checksums-$UBUNTU_BASE_VERSION.txt"

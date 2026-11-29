@@ -28,6 +28,7 @@ FILES = [
     'webui-desc.sh',
     'webui-account.sh',
     'webui-baks.sh',
+    'rootfs-bak.sh',
     'webroot/index.html',
     'docs/01.整体架构.md',
     'docs/02.安装流程.md',

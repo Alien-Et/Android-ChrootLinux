@@ -198,27 +198,19 @@ choose_install_mode() {
     ui_print "- 已选择：$(install_mode_label "$INSTALL_MODE")"
 }
 
-backup_rootfs() {
-    local _src="$1" _label _safe _ts _bak
-    [ -d "$_src/usr/bin" ] || return 0
-    mkdir -p "$BAK_DIR" 2>/dev/null
-    _label=$(get_rootfs_label "$_src")
-    _safe=$(printf '%s' "$_label" | tr -c 'A-Za-z0-9._-' '_')
-    _ts=$(date +%Y%m%d-%H%M%S)
-    _bak="$BAK_DIR/ubuntu-$_safe-$_ts.tar.gz"
-    ui_print "- 替换安装：正在打包旧 rootfs 到 $_bak"
-    if [ -n "$_bb" ]; then
-        PATH="/system/bin:$PATH" "$_bb" tar -czf "$_bak" -C "$LINUX_DIR" "$rootfs_name"
-    else
-        PATH="/system/bin:$PATH" tar -czf "$_bak" -C "$LINUX_DIR" "$rootfs_name"
+# 安装器不再自己实现备份，只调用公共 rootfs-bak.sh，并把输出转成 ui_print
+run_rootfs_bak() {
+    local _log="$LINUX_DIR/.rootfs-bak.log"
+    local _line
+    : > "$_log" 2>/dev/null || return 1
+    if "$MODPATH/rootfs-bak.sh" "$@" > "$_log" 2>&1; then
+        while IFS= read -r _line; do ui_print "$_line"; done < "$_log"
+        rm -f "$_log"
+        return 0
     fi
-    if [ $? -eq 0 ]; then
-        printf '%s\n' "$_label" > "$_bak.version" 2>/dev/null
-        ui_print "- 旧 rootfs 已打包为 bak"
-    else
-        rm -f "$_bak" 2>/dev/null
-        abort "! 旧 rootfs 备份失败，安装中止"
-    fi
+    while IFS= read -r _line; do ui_print "$_line"; done < "$_log"
+    rm -f "$_log"
+    return 1
 }
 
 choose_install_mode
@@ -269,7 +261,9 @@ done
 ui_print "- 挂载检查通过，无残留"
 
 if [ "$INSTALL_MODE" = "replace" ] && [ -d "$mnt/usr/bin" ]; then
-    backup_rootfs "$mnt"
+    if ! run_rootfs_bak backup; then
+        abort "! 旧 rootfs 备份失败，安装中止"
+    fi
     rm -rf "$mnt"
 fi
 
@@ -605,6 +599,7 @@ set_perm $MODPATH/webui-mounts.sh 0 0 0755
 set_perm $MODPATH/webui-desc.sh 0 0 0755
 set_perm $MODPATH/webui-account.sh 0 0 0755
 set_perm $MODPATH/webui-baks.sh 0 0 0755
+set_perm $MODPATH/rootfs-bak.sh 0 0 0755
 
 #默认权限请勿删除
 set_perm $MODPATH/service.sh 0 0 0755
