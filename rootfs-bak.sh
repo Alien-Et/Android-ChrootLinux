@@ -129,6 +129,10 @@ case "$ACTION" in
             log "未检测到现有 rootfs，跳过备份"
             exit 0
         fi
+        if [ "$MODE" = "webui" ]; then
+            left=$(stop_and_unmount)
+            [ "$left" = "0" ] || die "仍有 $left 个挂载点未卸载，备份中止"
+        fi
         log "替换安装：正在打包旧 rootfs"
         name=$(make_backup ubuntu) || die "旧 rootfs 备份失败"
         [ -n "$name" ] || die "旧 rootfs 备份失败"

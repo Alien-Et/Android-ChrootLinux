@@ -16,7 +16,7 @@
 - 厂商分区（`system_ext` / `product` / `my_*` / `*_dlkm`）只读挂载，`screencap`、`app_process` 可用
 - 安装界面音量键选择「增量 / 替换 / 跳过」：跨版本建议替换安装，旧 rootfs 自动打包为 bak
 - WebUI 显示当前 chroot 系统版本，并可管理 RootFS 备份（删除 / 回滚）
-- RootFS 备份/回滚统一由 `rootfs-bak.sh` 处理，安装器与 WebUI 共用同一套逻辑
+- RootFS 备份/回滚统一由 `rootfs-bak.sh` 处理，安装器与 WebUI 共用同一套逻辑；WebUI 也支持手动立即备份
 - 安装时自动停止运行中的 chroot，支持 `/data/local/linux/.no_auto_stop` 保护长任务
 - `set.sh` 一键修复 DNS / SSH / Android 兼容组
 
