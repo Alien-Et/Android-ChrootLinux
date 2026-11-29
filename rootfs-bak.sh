@@ -11,6 +11,15 @@ if [ "${1:-}" = "--webui" ]; then
     shift
 fi
 
+# 免疫 App Freezer：WebUI 长任务（打包/解压）期间管理器一旦切后台，
+# 整个 per-app cgroup 会被 Android 冻结，进程卡死在半路且无任何报错。
+# root 下把自己挪到根 cgroup（不受 per-app freezer 影响），子进程自动继承。
+escape_freezer() {
+    [ -w /sys/fs/cgroup/cgroup.procs ] || return 0
+    echo $$ >> /sys/fs/cgroup/cgroup.procs 2>/dev/null || true
+}
+escape_freezer
+
 M=/data/adb/modules/ChrootLinux
 [ -d "$M" ] || M=/data/adb/modules_update/ChrootLinux
 LINUX_DIR=/data/local/linux
@@ -24,6 +33,12 @@ for bb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/bu
     [ -x "$bb" ] && busybox="$bb" && break
 done
 [ -z "$busybox" ] && busybox=$(command -v busybox 2>/dev/null)
+
+# 排查日志：WebUI 静默失败时看这里（宿主 /data/local/tmp/rootfs-bak.log）
+LOGF=/data/local/tmp/rootfs-bak.log
+blog() {
+    echo "$(date '+%m-%d %H:%M:%S') [$$] $*" >> "$LOGF" 2>/dev/null
+}
 
 log() {
     [ "$MODE" = "webui" ] || printf '%s\n' "$*"
@@ -39,6 +54,7 @@ emit() {
 }
 
 die() {
+    blog "die: $1"
     if [ "$MODE" = "webui" ]; then
         OUT="ERR=$1"
         emit
@@ -80,8 +96,27 @@ current_label() {
     esac
 }
 
+# 停止 chroot 并卸载全部挂载，stdout 只输出残留挂载数这一个值
+# 优先复用 functions.sh 的成熟链路（与 stop-chroot-linux-ubuntu.sh 完全一致），
+# functions.sh 或 busybox 不可用时才退回本文件内的通用循环
 stop_and_unmount() {
-    local p root pid round mp
+    local p root pid round mp left
+    blog "stop_and_unmount: begin mode=$MODE"
+    if [ -f "$M/functions.sh" ] && [ -n "$busybox" ]; then
+        mnt="$MNT"
+        # shellcheck disable=SC1091
+        . "$M/functions.sh"
+        kill_chroot_pids >/dev/null 2>&1
+        blog "stop_and_unmount: chroot processes killed"
+        unmount_linux_chroot >/dev/null 2>&1
+        unmount_leftover_mounts "$mnt" >/dev/null 2>&1
+        left=$(leftover_mount_count "$mnt" 2>/dev/null)
+        left=${left:-0}
+        blog "stop_and_unmount: done left=$left (functions.sh path)"
+        printf '%s' "$left"
+        return 0
+    fi
+    blog "stop_and_unmount: functions.sh/busybox missing, fallback loop"
     for p in /proc/[0-9]*; do
         root=$(readlink "$p/root" 2>/dev/null) || continue
         case "$root" in
@@ -102,7 +137,9 @@ stop_and_unmount() {
         done
         round=$((round + 1))
     done
-    awk -v p="$MNT" 'index($2,p)==1 { n++ } END { print n+0 }' /proc/mounts 2>/dev/null
+    left=$(awk -v p="$MNT" 'index($2,p)==1 { n++ } END { print n+0 }' /proc/mounts 2>/dev/null)
+    blog "stop_and_unmount: done left=${left:-0} (fallback path)"
+    printf '%s' "${left:-0}"
 }
 
 # 只负责生成文件，成功时把文件名输出到 stdout
@@ -113,19 +150,43 @@ make_backup() {
     label=$(current_label | sed 's/[^A-Za-z0-9._-]/_/g')
     ts=$(date +%Y%m%d-%H%M%S)
     name="$prefix-$label-$ts.tar.gz"
+    # 进度条分母：把 rootfs 总字节数写到临时文件，供 webui-baksize.sh 轮询
+    total=0
     if [ -n "$busybox" ]; then
-        PATH="/system/bin:$PATH" "$busybox" tar -czf "$BAK_DIR/$name" -C "$LINUX_DIR" "$rootfs_name" 2>/dev/null || return 1
-    else
-        PATH="/system/bin:$PATH" tar -czf "$BAK_DIR/$name" -C "$LINUX_DIR" "$rootfs_name" 2>/dev/null || return 1
+        total=$("$busybox" du -sb "$MNT" 2>/dev/null | cut -f1)
     fi
+    [ -n "$total" ] || total=$(du -sk "$MNT" 2>/dev/null | awk '{print $1*1024}')
+    printf '%s' "${total:-0}" > /data/local/tmp/rootfs-bak.size 2>/dev/null
+    blog "make_backup: packing $name (total=${total:-0}B)"
+    # 进度分子：后台每 0.7s 读当前 tar.gz 已写字节写入 .prog（百分比=prog/total 由 WebUI 轮询）
+    rm -f /data/local/tmp/rootfs-bak.prog 2>/dev/null
+    {
+        pg=0
+        while [ "$pg" = "0" ] || kill -0 "$$" 2>/dev/null; do
+            pz=$(stat -c %s "$BAK_DIR/$name" 2>/dev/null || echo 0)
+            printf '%s' "$pz" > /data/local/tmp/rootfs-bak.prog 2>/dev/null
+            sleep 0.7
+        done
+    } &
+    PROG_PID=$!
+    if [ -n "$busybox" ]; then
+        PATH="/system/bin:$PATH" "$busybox" tar -czf "$BAK_DIR/$name" -C "$LINUX_DIR" "$rootfs_name" 2>/dev/null || { blog "make_backup: busybox tar failed"; kill "$PROG_PID" 2>/dev/null; return 1; }
+    else
+        PATH="/system/bin:$PATH" tar -czf "$BAK_DIR/$name" -C "$LINUX_DIR" "$rootfs_name" 2>/dev/null || { blog "make_backup: tar failed"; kill "$PROG_PID" 2>/dev/null; return 1; }
+    fi
+    kill "$PROG_PID" 2>/dev/null
     printf '%s\n' "$label" > "$BAK_DIR/$name.version" 2>/dev/null
+    blog "make_backup: done $name"
+    rm -f /data/local/tmp/rootfs-bak.size /data/local/tmp/rootfs-bak.prog 2>/dev/null
     printf '%s' "$name"
 }
 
 ACTION="${1:-list}"
 case "$ACTION" in
     backup|backup:replace)
+        blog "action=backup mode=$MODE"
         if [ ! -d "$MNT/usr/bin" ]; then
+            blog "backup: no rootfs, skip"
             log "未检测到现有 rootfs，跳过备份"
             exit 0
         fi
@@ -165,6 +226,7 @@ BAK=$n|$v|$s"; fi
         ;;
     rollback:*)
         n=${ACTION#rollback:}
+        blog "action=rollback target=$n"
         valid_name "$n" || die "非法备份名"
         [ -f "$BAK_DIR/$n" ] || die "备份不存在"
 

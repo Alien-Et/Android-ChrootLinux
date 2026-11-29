@@ -192,6 +192,10 @@
   .sheet h3{margin:0 0 4px;font-size:16px;font-weight:650;word-break:break-all;flex:0 0 auto}
   .sheet .sub{color:var(--dim);font-size:12px;margin-bottom:12px;flex:0 0 auto;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* 备份进度条 */
+  .pbar{height:7px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin:0 0 10px;flex:0 0 auto}
+  .pbar>span{display:block;height:100%;width:0;border-radius:4px;
+    background:linear-gradient(90deg,var(--pri),var(--pri2));transition:width .4s linear}
   .sheet .sheet-actions{display:grid;gap:8px;margin-top:10px;flex:0 0 auto}
   /* 底部按钮统一横排一行，等分宽度 */
   .sheet .sheet-actions.horiz{grid-auto-flow:column;grid-auto-columns:1fr;gap:7px}
@@ -386,6 +390,7 @@
   <div class="panel">
     <h3>RootFS 备份</h3>
     <div class="sub" id="bsheet-sub">替换安装 / 回滚前会自动打包旧系统；也可以手动立即备份</div>
+    <div class="pbar" id="bprog" hidden><span id="bbar"></span></div>
     <div class="mlist" id="baklist"><div class="empty">加载中…</div></div>
     <div class="sheet-actions horiz">
       <button class="btn" id="bcreate">立即备份</button>
@@ -409,6 +414,18 @@
 </div>
 
 <input type="file" id="file-picker" multiple hidden>
+<!-- 通用确认弹层：KernelSU WebView 不保证支持 window.confirm，统一用页面内弹层 -->
+<div class="sheet" id="csheet">
+  <div class="mask" id="csheet-mask"></div>
+  <div class="panel">
+    <h3>确认操作</h3>
+    <div class="sub" id="csheet-sub">—</div>
+    <div class="sheet-actions horiz">
+      <button class="btn danger" id="csheet-ok">继续</button>
+      <button class="btn" id="csheet-no">取消</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 (function () {
@@ -454,6 +471,26 @@
 
   function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
   function el(id) { return document.getElementById(id); }
+  /* KernelSU WebView 不保证支持 window.confirm（不弹框时直接返回 false，表现为“点了没反应”），
+     统一改用页面内确认弹层，行为可控且带取消反馈 */
+  var confirmRes = null;
+  function confirmBox(msg, okText) {
+    return new Promise(function (res) {
+      var layer = el("csheet");
+      el("csheet-sub").textContent = msg;
+      el("csheet-ok").textContent = okText || "继续";
+      layer.classList.add("on");
+      confirmRes = function (v) {
+        confirmRes = null;
+        layer.classList.remove("on");
+        res(v);
+      };
+    });
+  }
+  el("csheet-ok").onclick = function () { if (confirmRes) confirmRes(true); };
+  el("csheet-no").onclick = function () { if (confirmRes) confirmRes(false); };
+  el("csheet-mask").onclick = function () { if (confirmRes) confirmRes(false); };
+
   /* ksu.exec 只回传最后一行：脚本以 WEBUI_B64=1 输出整段 base64，这里解码回多行 */
   function b64utf8(b64) {
     var s = String(b64 || "").replace(/\s+/g, "");
@@ -634,7 +671,7 @@
     if (a.length > 64) return toast("密码最多 64 位");
     if (!/^[A-Za-z0-9._@#%+*=!\-]+$/.test(a)) return toast("含有不允许的字符");
     if (a !== b) return toast("两次输入不一致");
-    if (!confirm("确定把 SSH 密码改成新密码？改完立即生效")) return;
+    if (!(await confirmBox("确定把 SSH 密码改成新密码？改完立即生效"))) return;
 
     var btn = el("btn-pw-ok");
     btn.disabled = true; btn.textContent = "修改中…";
@@ -703,7 +740,7 @@
       var rb = document.createElement("button");
       rb.className = "btn mini"; rb.textContent = "回滚";
       rb.onclick = async function () {
-        if (!confirm("回滚会先备份当前系统，然后停止 chroot 并用所选备份替换 rootfs。继续？")) return;
+        if (!(await confirmBox("回滚会先备份当前系统，然后停止 chroot 并用所选备份替换 rootfs。继续？"))) return;
         toast("正在回滚…");
         var r = await sh(scriptCall("webui-baks.sh", "rollback:" + it.name));
         var o = decodeOut(r, "");
@@ -713,7 +750,7 @@
       var db = document.createElement("button");
       db.className = "btn mini danger"; db.textContent = "删除";
       db.onclick = async function () {
-        if (!confirm("删除这个 RootFS 备份？此操作不可恢复。")) return;
+        if (!(await confirmBox("删除这个 RootFS 备份？此操作不可恢复。", "删除"))) return;
         var r = await sh(scriptCall("webui-baks.sh", "delete:" + it.name));
         var o = decodeOut(r, "");
         toast(o.indexOf("OK=") >= 0 ? "已删除" : (o.indexOf("ERR=") >= 0 ? o.slice(o.indexOf("ERR=") + 4) : "删除失败"));
@@ -729,16 +766,41 @@
     await loadBaks();
   };
   el("bcreate").onclick = async function () {
-    if (!confirm("立即备份会先停止 chroot 并卸载挂载，然后打包当前 RootFS；备份完成后也可以像其它备份一样回滚。继续？")) return;
+    if (!(await confirmBox("立即备份会先停止 chroot 并卸载挂载，然后打包当前 RootFS；备份完成后也可以像其它备份一样回滚。", "开始备份"))) return;
     var btn = el("bcreate");
     btn.disabled = true; btn.textContent = "备份中…";
     toast("正在备份 RootFS…");
+    var done = false;
+    var prog = 0;
     try {
-      var r = await sh(scriptCall("webui-baks.sh", "backup"));
+      var bakP = sh(scriptCall("webui-baks.sh", "backup"));
+      /* 轮询进度：真实进度数由脚本实时写到 /data/local/tmp/rootfs-bak.size（总字节）
+         和 .prog（已完成字节），原始数字走 stdout，不经 base64 不回显到 UI */
+      el("bprog").hidden = false;
+      el("bbar").style.width = "0%";
+      var poll = setInterval(async function () {
+        var tot = await sh("cat /data/local/tmp/rootfs-bak.size 2>/dev/null || true").catch(function () { return ""; });
+        var pr = await sh("cat /data/local/tmp/rootfs-bak.prog 2>/dev/null || true").catch(function () { return ""; });
+        var tn = parseInt(tot, 10) || 0, pn = parseInt(pr, 10) || 0;
+        var pct = tn > 0 ? Math.min(99, Math.floor(pn * 100 / tn)) : (pn > 0 ? 99 : 0);
+        if (pct > prog) prog = pct;
+        el("bbar").style.width = (tn > 0 ? pct : 0) + "%";
+        el("bsheet-sub").textContent = "正在停止 chroot 并打包 RootFS：" + (tn > 0 ? (pct + "%（" + fmtSize(pn) + " / " + fmtSize(tn) + "）") : "准备中…") + "，请保持页面打开";
+        if (done) { clearInterval(poll); }
+      }, 800);
+      var r = await bakP;
+      done = true;
       var o = decodeOut(r, "");
-      toast(o.indexOf("OK=") >= 0 ? "备份完成" : (o.indexOf("ERR=") >= 0 ? o.slice(o.indexOf("ERR=") + 4) : "备份失败"));
+      var line = o.indexOf("OK=") >= 0 ? ("备份完成：" + o.slice(o.indexOf("OK=") + 3).trim())
+               : o.indexOf("ERR=") >= 0 ? ("备份失败：" + o.slice(o.indexOf("ERR=") + 4).trim())
+               : "备份失败：脚本无输出，可查看 /data/local/tmp/rootfs-bak.log";
+      el("bsheet-sub").textContent = line;
+      toast(line);
       await loadBaks();
     } finally {
+      done = true;
+      el("bprog").hidden = true;
+      el("bbar").style.width = "0%";
       btn.disabled = false; btn.textContent = "立即备份";
     }
   };
@@ -789,7 +851,7 @@
   }
 
   async function doStop() {
-    if (!confirm("停止会终止 chroot 内所有进程（含 SSH 会话），继续？")) return false;
+    if (!(await confirmBox("停止会终止 chroot 内所有进程（含 SSH 会话），继续？"))) return false;
     toast("正在停止…");
     await sh('sh ' + M + '/stop-chroot-linux-ubuntu.sh 2>&1 | tail -6');
     await new Promise(function (r) { setTimeout(r, 1500); });
@@ -809,7 +871,7 @@
 
   el("btn-restart").onclick = async function () {
     if (busy) return;
-    if (!confirm("重启会先停止再启动，SSH 会断开几秒，继续？")) return;
+    if (!(await confirmBox("重启会先停止再启动，SSH 会断开几秒，继续？"))) return;
     setBusy(true);
     try {
       await sh('sh ' + M + '/stop-chroot-linux-ubuntu.sh >/dev/null 2>&1');
@@ -1058,7 +1120,7 @@
 
   el("btn-delete").onclick = async function () {
     if (!ctxFile) return;
-    if (!confirm("确定删除？\n" + ctxFile.path + "\n删除不可恢复")) return;
+    if (!(await confirmBox("确定删除？\n" + ctxFile.path + "\n删除不可恢复", "删除"))) return;
     await sh("rm -rf " + q(ctxFile.path));
     toast("已删除");
     closeSheet();
