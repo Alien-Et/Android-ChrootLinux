@@ -53,7 +53,17 @@ if os.path.exists(OUT):
 with zipfile.ZipFile(OUT, 'w') as z:
     for f in FILES:
         ct = zipfile.ZIP_STORED if f in STORE else zipfile.ZIP_DEFLATED
-        z.write(os.path.join(HERE, f), f, compress_type=ct)
+        src = os.path.join(HERE, f)
+        if f.endswith('.sh'):
+            # 显式写 0755：KernelSU 解压 zip 时不一定保留 Unix 权限位，
+            # 安装器/WebUI 直接执行脚本时会 Permission denied
+            zi = zipfile.ZipInfo.from_file(src, f)
+            zi.compress_type = ct
+            zi.external_attr = 0o100755 << 16
+            with open(src, 'rb') as fh:
+                z.writestr(zi, fh.read())
+        else:
+            z.write(src, f, compress_type=ct)
 with zipfile.ZipFile(OUT) as z:
     bad = z.testzip()
     n = len(z.namelist())

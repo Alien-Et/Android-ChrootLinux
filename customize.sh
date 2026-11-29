@@ -203,7 +203,8 @@ run_rootfs_bak() {
     local _log="$LINUX_DIR/.rootfs-bak.log"
     local _line
     : > "$_log" 2>/dev/null || return 1
-    if "$MODPATH/rootfs-bak.sh" "$@" > "$_log" 2>&1; then
+    # 用 sh 拉起：安装器解压 zip 不保留执行位（全 644），不能依赖 x 位
+    if sh "$MODPATH/rootfs-bak.sh" "$@" > "$_log" 2>&1; then
         while IFS= read -r _line; do ui_print "$_line"; done < "$_log"
         rm -f "$_log"
         return 0
