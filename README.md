@@ -13,6 +13,7 @@
 - 端口随机（20000–59999）、root 密码 12 位随机，写入模块描述
 - 密码可随时在 WebUI 里改（状态页「密码」行右侧「修改」），改完立即生效、无需重启 SSH
 - `/data` 白名单挂载：应用目录只读，仅 `media`、`local/tmp` 可写
+- chroot 内自动补 `/dev/fd` 与 `/dev/stdin|stdout|stderr` 软链（`/dev` 是 tmpfs，重启重建后由 `create_chroot_fd` 补回，Ghidra、bash 进程替换等依赖它）
 - 厂商分区（`system_ext` / `product` / `my_*` / `*_dlkm`）只读挂载，`screencap`、`app_process` 可用
 - 安装界面音量键选择「增量 / 替换 / 跳过」：跨版本建议替换安装，旧 rootfs 自动打包为 bak
 - WebUI 显示当前 chroot 系统版本，并可管理 RootFS 备份（删除 / 回滚）
@@ -71,7 +72,7 @@ set.sh
 | [01 整体架构](docs/01.整体架构.md) | 目录布局、文件职责、三条执行链、挂载顺序 |
 | [02 安装流程](docs/02.安装流程.md) | customize.sh 全流程、增量/替换/跳过三种安装模式、随机端口密码 |
 | [03 启动与停止](docs/03.启动与停止.md) | service / start / stop 三条链路 |
-| [04 挂载体系](docs/04.挂载体系.md) | dev、Android 桥接、/data 白名单、厂商分区、持久区 |
+| [04 挂载体系](docs/04.挂载体系.md) | dev、Android 桥接、/data 白名单、厂商分区、持久区、/dev/fd 补链 |
 | [05 持久化设计](docs/05.持久化设计.md) | 五个持久目录、host key 生命周期 |
 | [06 SSH 与网络](docs/06.SSH与网络.md) | 端口、密码、IP 判定、sshd 启动策略、DNS、兼容组 |
 | [07 自动停止与保护开关](docs/07.自动停止与保护开关.md) | stop_running_chroot 原理与实测 |

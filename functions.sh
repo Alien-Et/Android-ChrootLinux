@@ -599,6 +599,11 @@ mount_linux_chroot() {
         $busybox mount -t sysfs sys $mnt/sys && bllog "[+] mounted /sys"
     fi
 
+    # chroot 内 /dev/fd、/dev/stdin|stdout|stderr
+    # /dev 是 tmpfs，重启后重建，必须挂载完 /proc 再补软链（目标 /proc/self/fd 依赖 /proc）
+    # 用途：bash 进程替换 <(...)、Ghidra 的 launch.sh 等都依赖 /dev/fd
+    create_chroot_fd
+
     # /run (tmpfs, sshd需要)
     if ! _is_mounted "$mnt/run"; then
         $busybox mount -t tmpfs tmpfs $mnt/run && bllog "[+] mounted /run"
@@ -795,4 +800,19 @@ create_sysfiles() {
         [ -e "/dev/stdout" ] || ln -s /proc/self/fd/1 /dev/stdout
         [ -e "/dev/stderr" ] || ln -s /proc/self/fd/2 /dev/stderr
     fi
+}
+
+# chroot 内 /dev/fd、/dev/stdin|stdout|stderr 软链
+# /dev 在 chroot 里是 tmpfs，每次挂载都是全新的空目录，内核不会自动建这几项
+# 必须在 $mnt/proc 挂载之后调用，否则软链目标 /proc/self/fd 不可解析
+# 用途：bash 进程替换 <(...)、Ghidra 12.x 的 launch.sh（用 /dev/fd/63）等
+create_chroot_fd() {
+    local _dev="$mnt/dev"
+    [ -d "$_dev" ] || return 0
+    if [ ! -e "$_dev/fd" ]; then
+        ln -sfn /proc/self/fd "$_dev/fd" 2>/dev/null && bllog "[+] created /dev/fd"
+    fi
+    [ -e "$_dev/stdin" ]  || ln -sfn /proc/self/fd/0 "$_dev/stdin"  2>/dev/null
+    [ -e "$_dev/stdout" ] || ln -sfn /proc/self/fd/1 "$_dev/stdout" 2>/dev/null
+    [ -e "$_dev/stderr" ] || ln -sfn /proc/self/fd/2 "$_dev/stderr" 2>/dev/null
 }
