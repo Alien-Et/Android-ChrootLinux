@@ -20,7 +20,7 @@
   body{
     margin:0;background:var(--bg);color:var(--txt);overflow-x:hidden;
     font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans CJK SC",sans-serif;
-    padding:20px calc(18px + env(safe-area-inset-right)) 118px calc(18px + env(safe-area-inset-left));
+    padding:calc(14px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) 118px calc(18px + env(safe-area-inset-left));
   }
   /* 背景光斑：给毛玻璃提供可模糊的内容 */
   .glow{position:fixed;border-radius:50%;filter:blur(72px);pointer-events:none;z-index:0}
@@ -41,13 +41,6 @@
     .glass{background:rgba(20,26,34,.94)}
   }
 
-  header{position:sticky;top:0;z-index:45;display:flex;align-items:center;gap:10px;
-    margin:-20px calc(-18px - env(safe-area-inset-right)) 14px calc(-18px - env(safe-area-inset-left));
-    padding:calc(14px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) 12px calc(18px + env(safe-area-inset-left));
-    background:rgba(10,14,20,.74);
-    -webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);
-    border-bottom:1px solid rgba(255,255,255,.07)}
-  h1{font-size:20px;margin:0;font-weight:680;letter-spacing:.3px}
   .badge{margin-left:auto;font-size:12px;padding:6px 13px;border-radius:999px;
     border:1px solid var(--stroke);background:rgba(255,255,255,.06);color:var(--dim);white-space:nowrap}
   .badge.on{background:rgba(70,224,138,.22);border-color:rgba(70,224,138,.45);color:#b7ffd6;font-weight:600}
@@ -81,6 +74,7 @@
   .dcard.wide{grid-column:1 / -1}
   .dhead{display:flex;align-items:baseline;gap:6px;font-size:11.5px;color:var(--dim);
     letter-spacing:.4px;text-transform:uppercase;font-weight:600}
+  .dval.rate{font-size:14.5px;letter-spacing:-.3px}
   .dval{margin-left:auto;font-size:19px;font-weight:700;color:var(--txt);
     font-family:ui-monospace,Menlo,Consolas,monospace;line-height:1;letter-spacing:-.5px}
   .dval small{font-size:11px;font-weight:500;color:var(--dim);margin-left:2px}
@@ -94,12 +88,18 @@
   .dbar.dsk>span{background:linear-gradient(90deg,#fbbf24,#f97316)}
   .dsub{display:flex;justify-content:space-between;font-size:10.5px;color:var(--dim);
     font-family:ui-monospace,Menlo,Consolas,monospace}
+  /* 上下两行：左右两列时 “10.28 GB / 14.78 GB” 会被挤到折行 */
+  .dsub.col{display:block;line-height:1.55;font-size:9.5px;letter-spacing:0}
+  .dsub.col>span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   canvas.dchart{display:block;width:100%;height:96px}
   .dlegend{display:flex;gap:12px;font-size:10.5px;color:var(--dim);flex-wrap:wrap}
   .dlegend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;
     vertical-align:-1px}
+  .chiprow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .dchip{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--dim);
     border:1px solid var(--stroke);border-radius:999px;padding:3px 9px}
+  /* 运行状态放在 chip 行最右，跟 chip 同一套尺寸 */
+  .chiprow .badge{margin-left:auto;font-size:10.5px;font-weight:600;padding:4px 11px}
 
   /* 进程页 */
   .pbar-warn{font-size:11px;color:var(--dim);margin:0 2px 10px;line-height:1.5}
@@ -298,21 +298,17 @@
 <div class="glow g3"></div>
 
 <div class="wrap">
-  <header>
-    <h1>ChrootLinux</h1>
-    <span class="badge" id="badge">检测中…</span>
-  </header>
-
   <div class="banner" id="banner"></div>
 
   <!-- ============ 仪表盘页 ============ -->
   <div id="page-dash">
     <section class="glass card" style="padding:14px 16px;margin-bottom:12px">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <div class="chiprow">
         <span class="dchip" id="d-soc">SoC —</span>
         <span class="dchip" id="d-temp">温度 —</span>
         <span class="dchip" id="d-load">负载 —</span>
         <span class="dchip" id="d-up">开机 —</span>
+        <span class="badge" id="badge">检测中…</span>
       </div>
     </section>
 
@@ -344,20 +340,20 @@
       <div class="dcard">
         <div class="dhead">内存 <span class="dval" id="d-mem2">—<small>%</small></span></div>
         <div class="dbar mem"><span id="d-mem-bar"></span></div>
-        <div class="dsub"><span id="d-mem-sub">—</span><span id="d-swap-sub">—</span></div>
+        <div class="dsub col"><span id="d-mem-sub">—</span><span id="d-swap-sub">—</span></div>
       </div>
       <div class="dcard">
         <div class="dhead">存储 <span class="dval" id="d-dsk2">—<small>%</small></span></div>
         <div class="dbar dsk"><span id="d-dsk-bar"></span></div>
-        <div class="dsub"><span id="d-dsk-sub">—</span><span id="d-dsk-avail">—</span></div>
+        <div class="dsub col"><span id="d-dsk-sub">—</span><span id="d-dsk-avail">—</span></div>
       </div>
       <div class="dcard">
-        <div class="dhead">磁盘 I/O <span class="dval" id="d-io2">—</span></div>
-        <div class="dsub"><span id="d-io-r">读 —</span><span id="d-io-w">写 —</span></div>
+        <div class="dhead">读写 <span class="dval rate" id="d-io2">—</span></div>
+        <div class="dsub col"><span id="d-io-r">读 —</span><span id="d-io-w">写 —</span></div>
       </div>
       <div class="dcard">
-        <div class="dhead">网络 <span class="dval" id="d-net2">—</span></div>
-        <div class="dsub"><span id="d-net-rx">↓ —</span><span id="d-net-tx">↑ —</span></div>
+        <div class="dhead">网络 <span class="dval rate" id="d-net2">—</span></div>
+        <div class="dsub col"><span id="d-net-rx">↓ —</span><span id="d-net-tx">↑ —</span></div>
       </div>
     </div>
 
@@ -407,7 +403,6 @@
       <div class="row"><span>系统版本</span><b id="osver">—</b></div>
       <div class="row"><span>挂载点</span><b id="mnt">—</b><button class="btn mini" id="btn-mounts">查看</button></div>
       <div class="row"><span>RootFS 备份</span><b id="bakcount">—</b><button class="btn mini" id="btn-baks">管理</button></div>
-      <div class="row"><span>进程</span><b id="proccount">—</b><button class="btn mini" id="btn-procs">管理</button></div>
     </section>
 
     <section class="actions">
@@ -755,8 +750,6 @@
     el("user").textContent = s.USER || "root";
     el("user").dataset.user = s.USER || "root";
     el("mnt").textContent = (s.MNT || "0") + (running ? " 个挂载点" : "（应为 0）");
-    el("proccount").textContent = running ? "查看" : "（未运行）";
-    el("btn-procs").disabled = !running;
     el("osver").textContent = s.OS || "—";
     el("btn-mounts").hidden = !running;
 
@@ -1056,6 +1049,15 @@
     return out;
   }
 
+  /* 两个 KB 数共用一个单位：10.38/14.78 GB（比各带一个 GB 窄一截） */
+  function pairKB(a, b) {
+    a = Number(a) || 0; b = Number(b) || 0;
+    var div = 1048576, u = "GB";
+    if (b < 1048576) { div = 1024; u = "MB"; }
+    if (b < 1024) { div = 1; u = "KB"; }
+    return (a / div).toFixed(2) + "/" + (b / div).toFixed(2) + " " + u;
+  }
+
   function fmtKB(kb) {
     kb = Number(kb) || 0;
     if (kb < 1024) return kb + " KB";
@@ -1102,15 +1104,15 @@
 
     el("d-mem2").innerHTML = memPct + "<small>%</small>";
     el("d-mem-bar").style.width = memPct + "%";
-    el("d-mem-sub").textContent = fmtKB(d.MEMUSED) + " / " + fmtKB(d.MEMTOTAL);
+    el("d-mem-sub").textContent = "已用 " + pairKB(d.MEMUSED, d.MEMTOTAL);
     el("d-swap-sub").textContent = Number(d.SWAPTOTAL) > 0
       ? ("Swap " + fmtKB(d.SWAPUSED)) : "无 Swap";
 
     el("d-dsk2").innerHTML = dskPct + "<small>%</small>";
     el("d-dsk-bar").style.width = dskPct + "%";
     el("d-dsk-bar").parentNode.className = "dbar dsk" + (dskPct >= 90 ? " warn" : "");
-    el("d-dsk-sub").textContent = fmtKB(d.DISKUSED) + " / " + fmtKB(d.DISKTOTAL);
-    el("d-dsk-avail").textContent = "剩 " + fmtKB(d.DISKAVAIL);
+    el("d-dsk-sub").textContent = "已用 " + pairKB(d.DISKUSED, d.DISKTOTAL);
+    el("d-dsk-avail").textContent = "剩余 " + fmtKB(d.DISKAVAIL);
 
     var rt = calcRates(d);
     if (rt.ready) {
@@ -1783,6 +1785,9 @@
   refresh();
   logStart();
   setInterval(refresh, 5000);
+
+  /* 默认打开的就是仪表盘页：直接起采样，否则要等用户点一次 tab 才会有数据 */
+  if (!el("page-dash").hidden) dashStart();
 })();
 </script>
 </body>

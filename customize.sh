@@ -149,6 +149,37 @@ install_mode_label() {
     esac
 }
 
+# ── rootfs 系列（24 / 26）──
+# 跨大版本不能用「升级安装」：增量合并只补缺失文件、已有非空文件全部保留，
+# 两套系统的库与 dpkg 数据库会混在一起，最后既不是旧的也不是新的。
+series_of() {
+    printf '%s' "$1" | sed -n 's/.*Ubuntu[ ]*\([0-9][0-9]*\)\..*/\1/p' | head -1
+}
+# 本包内置 rootfs 的系列
+zip_series() {
+    local _l=""
+    [ -f "$MODPATH/rootfs-version.txt" ] && _l=$(tr -d '\r\n' < "$MODPATH/rootfs-version.txt" 2>/dev/null)
+    [ -z "$_l" ] && _l="$rootfs_name"
+    series_of "$_l"
+}
+# 已安装系统实际的系列。
+# 以 os-release 为准：rootfs-version.txt 是安装器自己写的记录，
+# 旧版本曾经把「zip 的版本」误写进去，拿它判断会得到错误结论。
+sys_series() {
+    local _l=""
+    if [ -r "$mnt/etc/os-release" ]; then
+        _l=$(grep '^PRETTY_NAME=' "$mnt/etc/os-release" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')
+    fi
+    [ -z "$_l" ] && [ -f "$LINUX_DIR/rootfs-version.txt" ] && _l=$(tr -d '\r\n' < "$LINUX_DIR/rootfs-version.txt" 2>/dev/null)
+    series_of "$_l"
+}
+# 实际装好的 rootfs 展示名（不看 zip，只看系统本身）
+actual_rootfs_label() {
+    local _f="${1:-$mnt}/etc/os-release" _l=""
+    [ -r "$_f" ] && _l=$(grep '^PRETTY_NAME=' "$_f" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')
+    printf '%s' "$_l"
+}
+
 read_install_key() {
     local _event _deadline
     # 参考 OpenList-Magisk 的 until_key：
@@ -173,12 +204,36 @@ read_install_key() {
 }
 
 choose_install_mode() {
-    local _sel=0 _key _i=0 _confirmed=0 _saved=""
+    local _sel=0 _key _confirmed=0 _saved="" _zs _ss _cross=0
     INSTALL_MODE="incremental"
+
+    # 首次安装：没有现有 rootfs（含改名前的旧目录），没有可保留的东西，直接全新部署
+    if [ ! -d "$mnt/usr/bin" ] && [ ! -d "$LINUX_DIR/chroot-linux-ubuntu/usr/bin" ]; then
+        INSTALL_MODE="incremental"
+        ui_print "- 未检测到已有系统，执行全新安装"
+        return 0
+    fi
+
+    # 跨大版本检测：zip 内置 rootfs 的系列 vs 已装系统系列
+    _zs=$(zip_series)
+    _ss=$(sys_series)
+    if [ -n "$_zs" ] && [ -n "$_ss" ] && [ "$_zs" != "$_ss" ]; then
+        _cross=1
+        ui_print ""
+        ui_print "! 检测到跨大版本：已装 Ubuntu $_ss，本包 Ubuntu $_zs"
+        ui_print "! 跨版本的「升级安装」会把两套系统文件混在一起，已禁用该选项"
+        ui_print "! 只能选：重装系统（先备份旧系统）/ 仅更新模块"
+    fi
+
+    # 无人值守：/data/local/linux/.install-mode
     if [ -f "$LINUX_DIR/.install-mode" ]; then
         _saved=$(tr -d '\r\n' < "$LINUX_DIR/.install-mode" 2>/dev/null)
         case "$_saved" in
             incremental|replace|skip)
+                if [ "$_cross" = "1" ] && [ "$_saved" = "incremental" ]; then
+                    ui_print "! .install-mode=incremental 与跨版本冲突，已改为 replace"
+                    _saved="replace"
+                fi
                 INSTALL_MODE="$_saved"
                 ui_print "- 已从 $LINUX_DIR/.install-mode 读取安装模式：$(install_mode_label "$INSTALL_MODE")"
                 return 0
@@ -186,31 +241,41 @@ choose_install_mode() {
         esac
     fi
 
-    # 首次安装：没有现有 rootfs（含改名前的旧目录），不存在「保留/替换」的选择，
-    # 直接按全新安装处理，省掉菜单和 30 秒等待。
-    if [ ! -d "$mnt/usr/bin" ] && [ ! -d "$LINUX_DIR/chroot-linux-ubuntu/usr/bin" ]; then
-        INSTALL_MODE="incremental"
-        ui_print "- 未检测到已有系统，执行全新安装"
-        return 0
-    fi
-
     ui_print ""
     ui_print "安装模式选择："
-    ui_print "  1. $(install_mode_label incremental)"
-    ui_print "  2. $(install_mode_label replace)"
-    ui_print "  3. $(install_mode_label skip)"
-    ui_print "  音量下切换，音量上确认；30 秒无操作默认：$(install_mode_label incremental)"
-    ui_print "> 当前：$(install_mode_label incremental)"
+    if [ "$_cross" = "1" ]; then
+        ui_print "  1. $(install_mode_label replace)"
+        ui_print "  2. $(install_mode_label skip)"
+        ui_print "音量下切换，音量上确认；30 秒无操作默认：$(install_mode_label replace)"
+        ui_print "> 当前：$(install_mode_label replace)"
+        INSTALL_MODE="replace"
+    else
+        ui_print "  1. $(install_mode_label incremental)"
+        ui_print "  2. $(install_mode_label replace)"
+        ui_print "  3. $(install_mode_label skip)"
+        ui_print "音量下切换，音量上确认；30 秒无操作默认：$(install_mode_label incremental)"
+        ui_print "> 当前：$(install_mode_label incremental)"
+        INSTALL_MODE="incremental"
+    fi
+
     while [ "$_confirmed" = "0" ]; do
         _key=$(read_install_key)
         case "$_key" in
             DOWN)
-                _sel=$(( (_sel + 1) % 3 ))
-                case $_sel in
-                    0) INSTALL_MODE="incremental" ;;
-                    1) INSTALL_MODE="replace" ;;
-                    2) INSTALL_MODE="skip" ;;
-                esac
+                if [ "$_cross" = "1" ]; then
+                    _sel=$(( (_sel + 1) % 2 ))
+                    case $_sel in
+                        0) INSTALL_MODE="replace" ;;
+                        1) INSTALL_MODE="skip" ;;
+                    esac
+                else
+                    _sel=$(( (_sel + 1) % 3 ))
+                    case $_sel in
+                        0) INSTALL_MODE="incremental" ;;
+                        1) INSTALL_MODE="replace" ;;
+                        2) INSTALL_MODE="skip" ;;
+                    esac
+                fi
                 ui_print "> 当前：$(install_mode_label "$INSTALL_MODE")"
                 ;;
             UP)
@@ -221,8 +286,14 @@ choose_install_mode() {
                 ;;
         esac
     done
-    [ "$_confirmed" = "1" ] || INSTALL_MODE="incremental"
+    # 超时/无按键：跨版本默认重装，同版本默认增量
+    if [ "$_confirmed" != "1" ]; then
+        if [ "$_cross" = "1" ]; then INSTALL_MODE="replace"; else INSTALL_MODE="incremental"; fi
+    fi
     ui_print "- 已选择：$(install_mode_label "$INSTALL_MODE")"
+    if [ "$INSTALL_MODE" = "replace" ]; then
+        ui_print "  重装会清空 rootfs 里已装的软件；/root /workspace /usr/local /opt 会保留"
+    fi
 }
 
 # 安装器不再自己实现备份，只调用公共 rootfs-bak.sh，并把输出转成 ui_print
@@ -396,6 +467,11 @@ fi
 
 rm -rf "$STAGE_DIR"
 rm -f "$MODPATH/$tar_name.tar.gz"
+
+# 部署完成：按实际装好的系统重算展示版本。
+# 增量安装时系统仍是旧版本，不能拿 zip 里的标签冒充（会把 24 系统标成 26）。
+_actual_label=$(actual_rootfs_label "$mnt")
+[ -n "$_actual_label" ] && ROOTFS_LABEL="$_actual_label"
 
 # ── 用户持久区初始化（rootfs 之外，升级不丢）──
 # 布局：$LINUX_DIR/{root_home,workspace,usr_local,opt,etc_ssh}
@@ -607,6 +683,20 @@ fi
 
 rm -f "$MODPATH/$tar_name.tar.gz" 2>/dev/null
 rm -f "$MODPATH/chroot-password.txt" 2>/dev/null
+
+# 模块更新通道按「实际装好的 rootfs 系列」写。
+# zip 里的 updateJson 是按包写死的：拿 24 的包装到 26 系统上（仅更新模块）会把通道带歪，
+# 之后每次更新都推 24 的包。这里统一按系统实际版本覆盖一次。
+_sr=$(sys_series)
+if [ -n "$_sr" ] && [ -f "$MODPATH/module.prop" ]; then
+    _uj="https://github.com/Alien-Et/Android-ChrootLinux/releases/latest/download/update-${_sr}.json"
+    if grep -q '^updateJson=' "$MODPATH/module.prop" 2>/dev/null; then
+        sed -i "s#^updateJson=.*#updateJson=$_uj#" "$MODPATH/module.prop" 2>/dev/null
+    else
+        echo "updateJson=$_uj" >> "$MODPATH/module.prop"
+    fi
+    ui_print "- 模块更新通道：update-${_sr}.json（匹配当前 Ubuntu $_sr）"
+fi
 
 ui_print "- 安装完成！"
 ui_print ""
