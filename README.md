@@ -88,7 +88,8 @@ set.sh
 | [07 自动停止与保护开关](docs/07.自动停止与保护开关.md) | stop_running_chroot 原理与实测 |
 | [08 排障手册](docs/08.排障手册.md) | 故障速查表与逐项处理 |
 | [09 KernelSU WebUI](docs/09.KSU-WebUI.md) | 网页控制面板：悬浮导航四页签、仪表盘（曲线 / IO / 网速）、状态、启停、改密码、文件管理、进程管理、模块更新机制 |
-| [10 总结](docs/10.总结.md) | 设计取舍、能力清单、已知问题、演进记录 |
+| [10 发版与更新日志](docs/10.发版与更新日志.md) | Release 说明生成、双更新通道、CHANGELOG 维护约定 |
+| [11 总结](docs/11.总结.md) | 设计取舍、能力清单、已知问题、演进记录 |
 
 ## 环境要求
 
@@ -116,7 +117,8 @@ ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip   Ubuntu 26.04.1 LTS arm64
 4. matrix 并行构建 24.04.5 / 26.04.1：从 Ubuntu 官方在线下载对应 `ubuntu-base-*-base-arm64.tar.gz`，用 `SHA256SUMS` 校验；x86_64 runner 自动安装 qemu 用户态并注册 binfmt，通过 chroot 预装 `openssh-server / openssl / python3 / ca-certificates`，最后以 sudo 打包生成 `chroot-linux-ubuntu.tar.gz`
 5. 每个版本写入完整版本标记 `rootfs-version.txt`，zip 内 `module.prop` 描述会显示完整 Ubuntu 版本号
 6. 构建 zip 时按 matrix 的 `ZIP_NAME` 输出对应文件（`build-zip.py` 优先读 `CHROOTLINUX_ZIP`，其次读 `ZIP_NAME`），避免两个版本互相覆盖
-7. 发布任务会检出当前标签，`gh release create --verify-tag` 在本地校验标签后创建 Release，并上传两个 zip 与 `checksums.txt`
+7. 发布任务会检出当前标签，`gh release create --verify-tag` 在本地校验标签后创建 Release，并上传两个 zip、`checksums.txt` 与 `update-24.json` / `update-26.json`
+8. Release 说明的「更新内容」优先取 `CHANGELOG.md` 对应版本段落，缺失时按提交前缀自动归组，末尾附 `compare` 对比链接，用户升级前就能看到本版改了什么（见 [10 发版与更新日志](docs/10.发版与更新日志.md)）
 
 因此不再需要把 rootfs `.tar.gz` 上传进仓库，`chroot-linux-ubuntu.tar.gz` 只在 CI 运行时生成，并已加入 `.gitignore`。
 

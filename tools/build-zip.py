@@ -41,7 +41,8 @@ FILES = [
     'docs/07.自动停止与保护开关.md',
     'docs/08.排障手册.md',
     'docs/09.KSU-WebUI.md',
-    'docs/10.总结.md',
+    'docs/10.发版与更新日志.md',
+    'docs/11.总结.md',
 ]
 STORE = {'chroot-linux-ubuntu.tar.gz'}
 

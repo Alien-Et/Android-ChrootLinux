@@ -81,8 +81,8 @@ jobs:
               names = z.namelist()
           if bad:
               raise SystemExit('bad zip entry: ' + bad)
-          if len(names) != 36:
-              raise SystemExit(f'expected 36 entries, got {len(names)}')
+          if len(names) != 37:
+              raise SystemExit(f'expected 37 entries, got {len(names)}')
           print('ZIP_OK entries=%d' % len(names))
           PY
           sha256sum "$ZIP" > "checksums-$UBUNTU_BASE_VERSION.txt"
@@ -126,6 +126,43 @@ jobs:
           VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           mkdir -p dist
           find artifacts -type f -name '*.zip' -exec cp {} dist/ \;
+          # ── 更新内容：优先 CHANGELOG.md 对应段落，缺失则从提交记录生成 ──
+          PREV="$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)"
+          if [ -z "$PREV" ]; then
+            PREV="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)"
+          fi
+          if [ "$PREV" = "$TAG" ]; then PREV=""; fi
+          UPDATES=""
+          if [ -f CHANGELOG.md ]; then
+            _ln="$(grep -nF "## [$TAG]" CHANGELOG.md | head -1 | cut -d: -f1 || true)"
+            if [ -n "$_ln" ]; then
+              _nx="$(awk -v s="$_ln" 'NR>s && /^## \[/ {print NR; exit}' CHANGELOG.md || true)"
+              if [ -z "$_nx" ]; then _nx=$(( $(wc -l < CHANGELOG.md) + 1 )); fi
+              UPDATES="$(sed -n "$((_ln + 1)),$((_nx - 1))p" CHANGELOG.md | sed '/./,$!d')"
+            fi
+          fi
+          if [ -z "$UPDATES" ]; then
+            if [ -n "$PREV" ]; then RANGE="$PREV..$TAG"; else RANGE="$TAG"; fi
+            UPDATES="$(git log --no-merges --pretty=format:'%s' "$RANGE" 2>/dev/null | awk '
+              {
+                s = $0; sec = "维护"
+                if (match(s, /^(feat|fix|perf|refactor|docs|chore|ci|build|test|style)(\([^)]*\))?: /)) {
+                  p = substr(s, 1, RLENGTH); sub(/: $/, "", p); s = substr(s, RLENGTH + 1)
+                  if (p ~ /^feat/)                 sec = "新增"
+                  else if (p ~ /^fix/)             sec = "修复"
+                  else if (p ~ /^(perf|refactor)/) sec = "优化"
+                }
+                if (s !~ /^[[:space:]]*$/) g[sec] = g[sec] "- " s "\n"
+              }
+              END {
+                n = split("新增 修复 优化 维护", o, " ")
+                for (i = 1; i <= n; i++) if (o[i] in g) printf "### %s\n\n%s\n", o[i], g[o[i]]
+              }' || true)"
+          fi
+          if [ -z "$UPDATES" ]; then
+            echo "::warning::未能生成更新内容（CHANGELOG 无 $TAG 段落，也没有可列的提交）"
+            UPDATES="- 本版未提供更新说明"
+          fi
           : > dist/checksums.txt
           cat artifacts/*/checksums-*.txt | sort >> dist/checksums.txt
           {
@@ -133,12 +170,24 @@ jobs:
             echo
             echo "推送标签 \`$TAG\` 后由 GitHub Actions 自动构建发布。"
             echo
+            if [ -n "$UPDATES" ]; then
+              echo "### 更新内容"
+              echo
+              printf '%s\n' "$UPDATES" | sed 's/^### /#### /'
+              echo
+              if [ -n "$PREV" ]; then
+                echo "完整对比：https://github.com/${{ github.repository }}/compare/$PREV...$TAG"
+                echo
+              fi
+            fi
             echo "### 版本同步"
+            echo
             echo "- 标签：\`$TAG\`"
             echo "- module.prop：\`version=$TAG\`"
             echo "- module.prop：\`versionCode=$VERSION_CODE\`"
             echo
             echo "### 可选安装包"
+            echo
             echo "- \`ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip\`：Ubuntu 24.04.5 LTS arm64 rootfs"
             echo "- \`ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip\`：Ubuntu 26.04.1 LTS arm64 rootfs"
             echo "- 两个 zip 的模块脚本相同，区别只在内置 rootfs 版本"
@@ -146,6 +195,7 @@ jobs:
             echo "- 连接信息（IP / 端口 / 密码）在模块描述和 WebUI 中查看"
             echo
             echo "### 包含"
+            echo
             echo "- GitHub Actions 在线下载 Ubuntu Base，校验 SHA256，预装 openssh-server / openssl / python3 / ca-certificates"
             echo "- KernelSU / APatch WebUI"
             echo "- 启动 / 停止 / 改密码 / 文件管理 / SSH 日志 / RootFS 备份管理"
