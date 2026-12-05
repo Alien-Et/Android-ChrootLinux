@@ -151,20 +151,43 @@ make_backup() {
     ts=$(date +%Y%m%d-%H%M%S)
     name="$prefix-$label-$ts.tar.gz"
     # 进度条分母：把 rootfs 总字节数写到临时文件，供 webui-baksize.sh 轮询
+    # 分母：rootfs 总字节数。两种算法都可能返回空/0，必须显式判空且判 0，
+    # 否则 total 停在 "0"（非空字符串）会让下面的 fallback 永远不生效，
+    # 进度百分比恒为 0、一行都打不出来。
     total=0
     if [ -n "$busybox" ]; then
         total=$("$busybox" du -sb "$MNT" 2>/dev/null | cut -f1)
     fi
-    [ -n "$total" ] || total=$(du -sk "$MNT" 2>/dev/null | awk '{print $1*1024}')
+    case "${total:-0}" in ''|*[!0-9]*|0) total=0 ;; esac
+    if [ "$total" -eq 0 ] 2>/dev/null; then
+        total=$(du -sk "$MNT" 2>/dev/null | awk '{print $1*1024}')
+        case "${total:-0}" in ''|*[!0-9]*) total=0 ;; esac
+    fi
     printf '%s' "${total:-0}" > /data/local/tmp/rootfs-bak.size 2>/dev/null
     blog "make_backup: packing $name (total=${total:-0}B)"
     # 进度分子：后台每 0.7s 读当前 tar.gz 已写字节写入 .prog（百分比=prog/total 由 WebUI 轮询）
+    # human 模式（安装器调用）额外向 stdout 打进度行，customize.sh 流式 ui_print；
+    # 限流：每涨 5% 或每 3 秒才打一行，避免刷屏把安装日志淹没。
     rm -f /data/local/tmp/rootfs-bak.prog 2>/dev/null
     {
         pg=0
+        _last_pct=-100
+        _last_ts=$(date +%s)
         while [ "$pg" = "0" ] || kill -0 "$$" 2>/dev/null; do
             pz=$(stat -c %s "$BAK_DIR/$name" 2>/dev/null || echo 0)
             printf '%s' "$pz" > /data/local/tmp/rootfs-bak.prog 2>/dev/null
+            if [ "$MODE" = "human" ] && [ "${total:-0}" -gt 0 ] 2>/dev/null; then
+                _pct=$(( pz * 100 / total ))
+                [ "$_pct" -gt 100 ] && _pct=100
+                _now=$(date +%s)
+                if [ "$_pct" -ge $((_last_pct + 5)) ] || [ $((_now - _last_ts)) -ge 3 ]; then
+                    _last_pct=$_pct
+                    _last_ts=$_now
+                    # 必须写 stderr：make_backup 的 stdout 被 `name=$(make_backup ...)` 捕获成文件名，
+                    # 进度行写到 stdout 会污染文件名；安装器的 `> log 2>&1` 能同时收到两路。
+                    printf '  打包中 %d/%d MB (%d%%)\n' $((pz / 1048576)) $((total / 1048576)) "$_pct" >&2
+                fi
+            fi
             sleep 0.7
         done
     } &
@@ -194,7 +217,7 @@ case "$ACTION" in
             left=$(stop_and_unmount)
             [ "$left" = "0" ] || die "仍有 $left 个挂载点未卸载，备份中止"
         fi
-        log "替换安装：正在打包旧 rootfs"
+        log "重装系统：正在打包旧 rootfs"
         name=$(make_backup ubuntu) || die "旧 rootfs 备份失败"
         [ -n "$name" ] || die "旧 rootfs 备份失败"
         log "旧 rootfs 已打包为 bak：$name"

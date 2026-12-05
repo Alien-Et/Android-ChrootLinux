@@ -7,8 +7,7 @@ M=/data/adb/modules/ChrootLinux
 P=$(grep '^PORT=' "$M/chroot.conf" 2>/dev/null | cut -d= -f2)
 [ -z "$P" ] && P="?"
 
-W=""
-[ -f "$M/chroot-password.txt" ] && W=$(tr -d '\r\n' < "$M/chroot-password.txt" 2>/dev/null)
+W=$(grep '^PASS=' "$M/chroot.conf" 2>/dev/null | head -1 | cut -d= -f2-)
 
 U=$(grep '^USER=' "$M/chroot.conf" 2>/dev/null | cut -d= -f2)
 [ -z "$U" ] && U=root

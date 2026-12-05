@@ -20,7 +20,7 @@
   body{
     margin:0;background:var(--bg);color:var(--txt);overflow-x:hidden;
     font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans CJK SC",sans-serif;
-    padding:20px calc(18px + env(safe-area-inset-right)) 44px calc(18px + env(safe-area-inset-left));
+    padding:20px calc(18px + env(safe-area-inset-right)) 118px calc(18px + env(safe-area-inset-left));
   }
   /* 背景光斑：给毛玻璃提供可模糊的内容 */
   .glow{position:fixed;border-radius:50%;filter:blur(72px);pointer-events:none;z-index:0}
@@ -41,19 +41,70 @@
     .glass{background:rgba(20,26,34,.94)}
   }
 
-  header{display:flex;align-items:center;gap:10px;margin:2px 4px 16px}
+  header{position:sticky;top:0;z-index:45;display:flex;align-items:center;gap:10px;
+    margin:-20px calc(-18px - env(safe-area-inset-right)) 14px calc(-18px - env(safe-area-inset-left));
+    padding:calc(14px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) 12px calc(18px + env(safe-area-inset-left));
+    background:rgba(10,14,20,.74);
+    -webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);
+    border-bottom:1px solid rgba(255,255,255,.07)}
   h1{font-size:20px;margin:0;font-weight:680;letter-spacing:.3px}
   .badge{margin-left:auto;font-size:12px;padding:6px 13px;border-radius:999px;
     border:1px solid var(--stroke);background:rgba(255,255,255,.06);color:var(--dim);white-space:nowrap}
   .badge.on{background:rgba(70,224,138,.22);border-color:rgba(70,224,138,.45);color:#b7ffd6;font-weight:600}
   .badge.off{background:rgba(255,123,123,.16);border-color:rgba(255,123,123,.38);color:#ffc9c9}
 
-  .tabs{display:flex;gap:6px;padding:5px;margin-bottom:14px;
-    background:var(--glass-weak);border:1px solid var(--stroke);border-radius:999px;
-    -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
-  .tab{flex:1;border:0;background:transparent;color:var(--dim);font:inherit;font-size:14px;
-    font-weight:600;padding:10px;border-radius:999px;transition:.2s}
-  .tab.active{background:rgba(255,255,255,.14);color:var(--txt);box-shadow:0 2px 10px rgba(0,0,0,.25)}
+  /* 底部悬浮导航：大圆角磨砂玻璃，滚动时下潜 */
+  .tabs{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));
+    z-index:50;display:flex;gap:2px;width:min(420px,calc(100% - 26px));margin:0 auto;
+    padding:8px;
+    background:linear-gradient(180deg,rgba(255,255,255,.17),rgba(255,255,255,.055) 58%,rgba(255,255,255,.03));
+    border:1px solid rgba(255,255,255,.22);border-radius:32px;
+    -webkit-backdrop-filter:blur(34px) saturate(200%);backdrop-filter:blur(34px) saturate(200%);
+    box-shadow:0 18px 44px rgba(0,0,0,.52), 0 2px 8px rgba(0,0,0,.28),
+      inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.06);
+    transition:transform .32s cubic-bezier(.34,.9,.28,1),opacity .28s ease}
+  .tabs.hide{transform:translateY(calc(100% + 26px));opacity:0;pointer-events:none}
+  .tab{flex:1;border:0;background:transparent;color:#9dacbe;font:inherit;font-size:11.5px;
+    font-weight:600;letter-spacing:.2px;padding:8px 2px 7px;border-radius:26px;transition:.24s;
+    display:flex;flex-direction:column;align-items:center;gap:4px;line-height:1.1}
+  .tab svg{width:23px;height:23px;display:block;opacity:.66;transition:.24s;
+    stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .tab.active{color:#fff;background:rgba(255,255,255,.16);
+    box-shadow:0 4px 16px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.22)}
+  .tab.active svg{opacity:1;transform:translateY(-1px);filter:drop-shadow(0 2px 6px rgba(91,140,255,.5))}
+  .tab:active{transform:scale(.96)}
+
+  /* 仪表盘 */
+  .dashgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+  .dcard{background:var(--glass-weak);border:1px solid var(--stroke);border-radius:var(--r-lg);
+    padding:12px 13px;display:flex;flex-direction:column;gap:8px;position:relative;overflow:hidden}
+  .dcard.wide{grid-column:1 / -1}
+  .dhead{display:flex;align-items:baseline;gap:6px;font-size:11.5px;color:var(--dim);
+    letter-spacing:.4px;text-transform:uppercase;font-weight:600}
+  .dval{margin-left:auto;font-size:19px;font-weight:700;color:var(--txt);
+    font-family:ui-monospace,Menlo,Consolas,monospace;line-height:1;letter-spacing:-.5px}
+  .dval small{font-size:11px;font-weight:500;color:var(--dim);margin-left:2px}
+  .dbar{height:5px;border-radius:3px;background:rgba(255,255,255,.09);overflow:hidden}
+  .dbar>span{display:block;height:100%;width:0;border-radius:3px;
+    background:linear-gradient(90deg,var(--pri),var(--pri2));transition:width .5s ease}
+  .dbar.warn>span{background:linear-gradient(90deg,#ffb04a,#ff7b7b)}
+  .dbar.cpu>span{background:linear-gradient(90deg,#5b8cff,#8b5cf6)}
+  .dbar.gpu>span{background:linear-gradient(90deg,#00d4a0,#46e08a)}
+  .dbar.mem>span{background:linear-gradient(90deg,#38bdf8,#818cf8)}
+  .dbar.dsk>span{background:linear-gradient(90deg,#fbbf24,#f97316)}
+  .dsub{display:flex;justify-content:space-between;font-size:10.5px;color:var(--dim);
+    font-family:ui-monospace,Menlo,Consolas,monospace}
+  canvas.dchart{display:block;width:100%;height:96px}
+  .dlegend{display:flex;gap:12px;font-size:10.5px;color:var(--dim);flex-wrap:wrap}
+  .dlegend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;
+    vertical-align:-1px}
+  .dchip{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--dim);
+    border:1px solid var(--stroke);border-radius:999px;padding:3px 9px}
+
+  /* 进程页 */
+  .pbar-warn{font-size:11px;color:var(--dim);margin:0 2px 10px;line-height:1.5}
+  .pkill{position:sticky;bottom:0;display:flex;gap:8px;padding:10px 0 2px;
+    background:linear-gradient(180deg,transparent,rgba(10,14,20,.9) 30%)}
 
   .card{padding:4px 16px;margin-bottom:14px}
   .row{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid rgba(255,255,255,.07)}
@@ -176,6 +227,30 @@
   .mtype{flex:0 0 auto;font-size:10px;padding:2px 7px;border-radius:999px;
     border:1px solid var(--stroke);color:var(--dim);background:rgba(255,255,255,.06);margin-top:1px}
 
+  /* 进程列表 */
+  .plist{flex:1 1 auto;min-height:0;overflow:auto;margin:0 -4px;
+    -webkit-overflow-scrolling:touch}
+  .pitem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;
+    padding:10px 6px;border-bottom:1px solid rgba(255,255,255,.06);cursor:pointer}
+  .pitem:last-child{border-bottom:0}
+  .pitem:active{background:rgba(255,255,255,.05)}
+  .pitem.sel{background:rgba(91,140,255,.14);border-radius:var(--r-sm)}
+  .pname{min-width:0;font-size:13px;font-weight:560;line-height:1.35;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pmeta{grid-column:1;display:flex;flex-wrap:wrap;gap:5px 9px;
+    font-size:10.5px;color:var(--dim);font-family:ui-monospace,Menlo,Consolas,monospace}
+  .pmeta b{font-weight:600;color:#a8b8cc}
+  .prss{grid-column:2;grid-row:1;font-size:11.5px;font-weight:650;
+    color:#9fd0ff;font-family:ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}
+  .pstate{grid-column:2;grid-row:2;justify-self:end;font-size:9.5px;
+    padding:1px 6px;border-radius:999px;border:1px solid var(--stroke);color:var(--dim)}
+  .pstate.z{color:#ffc9c9;border-color:rgba(255,123,123,.4)}
+  .pswitch{display:flex;gap:0;margin-bottom:10px;flex:0 0 auto;
+    background:rgba(0,0,0,.28);border-radius:999px;padding:3px;border:1px solid var(--stroke)}
+  .pswitch button{flex:1;border:0;background:transparent;color:var(--dim);font:inherit;
+    font-size:12.5px;font-weight:600;padding:8px;border-radius:999px;transition:.18s}
+  .pswitch button.on{background:rgba(255,255,255,.14);color:var(--txt)}
+
   /* 底部弹层 */
   .sheet{position:fixed;inset:0;z-index:60;display:none}
   .sheet.on{display:block}
@@ -230,13 +305,66 @@
 
   <div class="banner" id="banner"></div>
 
-  <nav class="tabs">
-    <button class="tab active" data-tab="status">状态</button>
-    <button class="tab" data-tab="files">文件</button>
-  </nav>
+  <!-- ============ 仪表盘页 ============ -->
+  <div id="page-dash">
+    <section class="glass card" style="padding:14px 16px;margin-bottom:12px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="dchip" id="d-soc">SoC —</span>
+        <span class="dchip" id="d-temp">温度 —</span>
+        <span class="dchip" id="d-load">负载 —</span>
+        <span class="dchip" id="d-up">开机 —</span>
+      </div>
+    </section>
+
+    <section class="glass card" style="padding:14px 14px 10px;margin-bottom:12px">
+      <div class="dhead" style="margin-bottom:2px">
+        <span>设备资源</span>
+        <span class="dval" id="d-cpu-val" style="font-size:22px">—<small>%</small></span>
+      </div>
+      <canvas class="dchart" id="d-chart" height="96"></canvas>
+      <div class="dlegend">
+        <span><i style="background:#8b5cf6"></i>CPU</span>
+        <span><i style="background:#46e08a"></i>GPU</span>
+        <span><i style="background:#38bdf8"></i>内存</span>
+        <span><i style="background:#fbbf24"></i>存储</span>
+      </div>
+    </section>
+
+    <div class="dashgrid">
+      <div class="dcard">
+        <div class="dhead">CPU <span class="dval" id="d-cpu2">—<small>%</small></span></div>
+        <div class="dbar cpu"><span id="d-cpu-bar"></span></div>
+        <div class="dsub"><span id="d-cpu-sub">—</span><span id="d-cpu-load">—</span></div>
+      </div>
+      <div class="dcard">
+        <div class="dhead">GPU <span class="dval" id="d-gpu2">—<small>%</small></span></div>
+        <div class="dbar gpu"><span id="d-gpu-bar"></span></div>
+        <div class="dsub"><span id="d-gpu-sub">—</span><span></span></div>
+      </div>
+      <div class="dcard">
+        <div class="dhead">内存 <span class="dval" id="d-mem2">—<small>%</small></span></div>
+        <div class="dbar mem"><span id="d-mem-bar"></span></div>
+        <div class="dsub"><span id="d-mem-sub">—</span><span id="d-swap-sub">—</span></div>
+      </div>
+      <div class="dcard">
+        <div class="dhead">存储 <span class="dval" id="d-dsk2">—<small>%</small></span></div>
+        <div class="dbar dsk"><span id="d-dsk-bar"></span></div>
+        <div class="dsub"><span id="d-dsk-sub">—</span><span id="d-dsk-avail">—</span></div>
+      </div>
+      <div class="dcard">
+        <div class="dhead">磁盘 I/O <span class="dval" id="d-io2">—</span></div>
+        <div class="dsub"><span id="d-io-r">读 —</span><span id="d-io-w">写 —</span></div>
+      </div>
+      <div class="dcard">
+        <div class="dhead">网络 <span class="dval" id="d-net2">—</span></div>
+        <div class="dsub"><span id="d-net-rx">↓ —</span><span id="d-net-tx">↑ —</span></div>
+      </div>
+    </div>
+
+  </div>
 
   <!-- ============ 状态页 ============ -->
-  <div id="page-status">
+  <div id="page-status" hidden>
     <section class="glass addrbox">
       <div class="addrhead">
         <span>连接地址</span>
@@ -279,6 +407,7 @@
       <div class="row"><span>系统版本</span><b id="osver">—</b></div>
       <div class="row"><span>挂载点</span><b id="mnt">—</b><button class="btn mini" id="btn-mounts">查看</button></div>
       <div class="row"><span>RootFS 备份</span><b id="bakcount">—</b><button class="btn mini" id="btn-baks">管理</button></div>
+      <div class="row"><span>进程</span><b id="proccount">—</b><button class="btn mini" id="btn-procs">管理</button></div>
     </section>
 
     <section class="actions">
@@ -293,6 +422,23 @@
       </div>
       <pre class="log" id="log">（等待日志…）</pre>
     </section>
+  </div>
+
+  <!-- ============ 进程页 ============ -->
+  <div id="page-procs" hidden>
+    <section class="glass pathbar">
+      <button class="btn mini" id="p-scope-chroot">chroot 内</button>
+      <button class="btn mini" id="p-scope-all">全部进程</button>
+      <button class="btn mini" id="p-refresh" style="margin-left:auto">⟳</button>
+    </section>
+    <p class="pbar-warn" id="p-count">—</p>
+    <section class="glass card" style="padding:0 14px">
+      <div class="plist" id="plist" style="max-height:none"><div class="empty">加载中…</div></div>
+    </section>
+    <div class="pkill">
+      <button class="btn danger" id="p-kill" disabled style="flex:1">结束所选进程</button>
+    </div>
+    <p class="hint">先 TERM 再 KILL；chroot 内模式只能结束 root 指向 chroot 的进程，避免误杀系统进程</p>
   </div>
 
   <!-- ============ 文件页 ============ -->
@@ -319,6 +465,25 @@
 
   <p class="hint" id="hint">状态每 5 秒自动刷新</p>
 </div>
+
+<nav class="tabs" id="nav">
+  <button class="tab active" data-tab="dash">
+    <svg viewBox="0 0 24 24"><path d="M3.6 16.6a9 9 0 1 1 16.8 0"/><path d="M12 16.4l3.7-4.3"/><circle cx="12" cy="16.4" r="1.2" fill="currentColor" stroke="none"/></svg>
+    <span>仪表盘</span>
+  </button>
+  <button class="tab" data-tab="status">
+    <svg viewBox="0 0 24 24"><path d="M3 12h3.3l2.4-6.2 3.4 12.4 2.5-8.1 1.7 1.9H21"/></svg>
+    <span>状态</span>
+  </button>
+  <button class="tab" data-tab="files">
+    <svg viewBox="0 0 24 24"><path d="M3 8.2A2.2 2.2 0 0 1 5.2 6h3.4l2 2.2h8.2A2.2 2.2 0 0 1 21 10.4v7.4A2.2 2.2 0 0 1 18.8 20H5.2A2.2 2.2 0 0 1 3 17.8z"/></svg>
+    <span>文件</span>
+  </button>
+  <button class="tab" data-tab="procs">
+    <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.2"/><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/></svg>
+    <span>进程</span>
+  </button>
+</nav>
 
 <!-- 文件操作弹层 -->
 <div class="sheet" id="sheet">
@@ -389,7 +554,7 @@
   <div class="mask" id="bsheet-mask"></div>
   <div class="panel">
     <h3>RootFS 备份</h3>
-    <div class="sub" id="bsheet-sub">替换安装 / 回滚前会自动打包旧系统；也可以手动立即备份</div>
+    <div class="sub" id="bsheet-sub">重装系统 / 回滚前会自动打包旧系统；也可以手动立即备份</div>
     <div class="pbar" id="bprog" hidden><span id="bbar"></span></div>
     <div class="mlist" id="baklist"><div class="empty">加载中…</div></div>
     <div class="sheet-actions horiz">
@@ -590,6 +755,8 @@
     el("user").textContent = s.USER || "root";
     el("user").dataset.user = s.USER || "root";
     el("mnt").textContent = (s.MNT || "0") + (running ? " 个挂载点" : "（应为 0）");
+    el("proccount").textContent = running ? "查看" : "（未运行）";
+    el("btn-procs").disabled = !running;
     el("osver").textContent = s.OS || "—";
     el("btn-mounts").hidden = !running;
 
@@ -806,6 +973,362 @@
   };
   el("brefresh").onclick = loadBaks;
 
+  /* ---------- 仪表盘：采样 + 曲线 ---------- */
+  var dashTimer = null;
+  var dh = { cpu: [], gpu: [], mem: [], dsk: [] };
+  var MAXPTS = 60;                   /* 60 点 × 2 秒 = 2 分钟窗口 */
+  var lastCpu = null;                /* 上一次采样，用于差分算占用率 */
+
+  function pushSeries(arr, v) {
+    arr.push(v);
+    while (arr.length > MAXPTS) arr.shift();
+  }
+
+  function drawDash() {
+    var cv = el("d-chart");
+    if (!cv) return;
+    var dpr = window.devicePixelRatio || 1;
+    var w = cv.clientWidth || 300, hgt = 96;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hgt * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(hgt * dpr);
+    }
+    var ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, hgt);
+
+    ctx.strokeStyle = "rgba(255,255,255,.06)";
+    ctx.lineWidth = 1;
+    for (var i = 1; i < 4; i++) {
+      var y = (hgt / 4) * i;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    function line(arr, color) {
+      if (arr.length < 2) return;
+      ctx.beginPath();
+      var n = arr.length;
+      for (var i = 0; i < n; i++) {
+        var x = (w - 2) * (i / (MAXPTS - 1));
+        var v = Math.max(0, Math.min(100, arr[i]));
+        var y = hgt - (hgt - 4) * (v / 100) - 2;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    }
+    line(dh.dsk, "#fbbf24");
+    line(dh.mem, "#38bdf8");
+    line(dh.gpu, "#46e08a");
+    line(dh.cpu, "#8b5cf6");
+  }
+
+  function pct(a, b) { return b > 0 ? Math.round(a * 100 / b) : 0; }
+  function fmtRate(bps) {
+    bps = Number(bps) || 0;
+    if (bps <= 0) return { v: "0", u: "B/s" };
+    if (bps < 1024) return { v: bps.toFixed(0), u: "B/s" };
+    if (bps < 1048576) return { v: (bps / 1024).toFixed(1), u: "KB/s" };
+    if (bps < 1073741824) return { v: (bps / 1048576).toFixed(2), u: "MB/s" };
+    return { v: (bps / 1073741824).toFixed(2), u: "GB/s" };
+  }
+  function rateText(bps) { var r = fmtRate(bps); return r.v + " " + r.u; }
+
+  var ioPrev = null;
+  function calcRates(d) {
+    var now = Date.now();
+    var dskR = (Number(d.DSKREAD) || 0) * 512;   /* diskstats 扇区 = 512B */
+    var dskW = (Number(d.DSKWRITE) || 0) * 512;
+    var netRx = Number(d.NETRX) || 0;
+    var netTx = Number(d.NETTX) || 0;
+    var out = { rd: 0, wr: 0, rx: 0, tx: 0, ready: !!ioPrev };
+    if (ioPrev) {
+      var dt = (now - ioPrev.t) / 1000;
+      if (dt < 0.3) dt = 0.3;                     /* 防除零 / 抖动 */
+      out.rd = Math.max(0, (dskR - ioPrev.r) / dt);
+      out.wr = Math.max(0, (dskW - ioPrev.w) / dt);
+      out.rx = Math.max(0, (netRx - ioPrev.rx) / dt);
+      out.tx = Math.max(0, (netTx - ioPrev.tx) / dt);
+    }
+    ioPrev = { t: now, r: dskR, w: dskW, rx: netRx, tx: netTx };
+    return out;
+  }
+
+  function fmtKB(kb) {
+    kb = Number(kb) || 0;
+    if (kb < 1024) return kb + " KB";
+    if (kb < 1048576) return (kb / 1024).toFixed(1) + " MB";
+    return (kb / 1048576).toFixed(2) + " GB";
+  }
+
+  async function dashTick() {
+    if (el("page-dash").hidden) return;
+    var raw = await sh(scriptCall("webui-dash.sh"));
+    if (raw === null) return;
+    var d = kv(decodeOut(raw, "CPUTOT="));
+    if (!d.CPUTOT) return;
+
+    var tot = Number(d.CPUTOT) || 0, idle = Number(d.CPUIDLE) || 0;
+    var cpuPct = 0;
+    if (lastCpu && tot > lastCpu.tot) {
+      cpuPct = pct((tot - lastCpu.tot) - (idle - lastCpu.idle), tot - lastCpu.tot);
+    }
+    lastCpu = { tot: tot, idle: idle };
+    if (cpuPct < 0) cpuPct = 0;
+    if (cpuPct > 100) cpuPct = 100;
+
+    var gpuPct = Number(d.GPUBUSY);
+    if (!(gpuPct >= 0)) gpuPct = 0;
+    var memPct = pct(Number(d.MEMUSED) || 0, Number(d.MEMTOTAL) || 1);
+    var dskPct = pct(Number(d.DISKUSED) || 0, Number(d.DISKTOTAL) || 1);
+
+    pushSeries(dh.cpu, cpuPct);
+    pushSeries(dh.gpu, gpuPct);
+    pushSeries(dh.mem, memPct);
+    pushSeries(dh.dsk, dskPct);
+    drawDash();
+
+    el("d-cpu-val").innerHTML = cpuPct + "<small>%</small>";
+    el("d-cpu2").innerHTML = cpuPct + "<small>%</small>";
+    el("d-cpu-bar").style.width = cpuPct + "%";
+    el("d-cpu-sub").textContent = (d.CORES || "?") + " 核";
+    el("d-cpu-load").textContent = (Number(d.LOAD1) || 0).toFixed(2) + " 负载";
+
+    el("d-gpu2").innerHTML = (Number(d.GPUBUSY) < 0 ? "—" : gpuPct) + "<small>%</small>";
+    el("d-gpu-bar").style.width = gpuPct + "%";
+    el("d-gpu-sub").textContent = Number(d.GPUBUSY) < 0 ? "不可读" : gpuPct + "%";
+
+    el("d-mem2").innerHTML = memPct + "<small>%</small>";
+    el("d-mem-bar").style.width = memPct + "%";
+    el("d-mem-sub").textContent = fmtKB(d.MEMUSED) + " / " + fmtKB(d.MEMTOTAL);
+    el("d-swap-sub").textContent = Number(d.SWAPTOTAL) > 0
+      ? ("Swap " + fmtKB(d.SWAPUSED)) : "无 Swap";
+
+    el("d-dsk2").innerHTML = dskPct + "<small>%</small>";
+    el("d-dsk-bar").style.width = dskPct + "%";
+    el("d-dsk-bar").parentNode.className = "dbar dsk" + (dskPct >= 90 ? " warn" : "");
+    el("d-dsk-sub").textContent = fmtKB(d.DISKUSED) + " / " + fmtKB(d.DISKTOTAL);
+    el("d-dsk-avail").textContent = "剩 " + fmtKB(d.DISKAVAIL);
+
+    var rt = calcRates(d);
+    if (rt.ready) {
+      var ioTotal = rt.rd + rt.wr, netTotal = rt.rx + rt.tx;
+      var a1 = fmtRate(ioTotal), a2 = fmtRate(netTotal);
+      el("d-io2").innerHTML = a1.v + "<small>" + a1.u + "</small>";
+      el("d-io-r").textContent = "读 " + rateText(rt.rd);
+      el("d-io-w").textContent = "写 " + rateText(rt.wr);
+      el("d-net2").innerHTML = a2.v + "<small>" + a2.u + "</small>";
+      el("d-net-rx").textContent = "↓ " + rateText(rt.rx);
+      el("d-net-tx").textContent = "↑ " + rateText(rt.tx);
+    } else {
+      el("d-io2").innerHTML = "—";
+      el("d-io-r").textContent = "读 —";
+      el("d-io-w").textContent = "写 —";
+      el("d-net2").innerHTML = "—";
+      el("d-net-rx").textContent = "↓ —";
+      el("d-net-tx").textContent = "↑ —";
+    }
+
+    el("d-soc").textContent = "SoC " + (d.SOC || "未知");
+    el("d-temp").textContent = (Number(d.TEMP) > 0 ? "温度 " + d.TEMP + "℃" : "温度 —");
+    el("d-load").textContent = "负载 " + (d.LOAD1 || 0) + " / " + (d.LOAD5 || 0) + " / " + (d.LOAD15 || 0);
+    var up = Number(d.UP) || 0;
+    var uh = Math.floor(up / 3600), um = Math.floor((up % 3600) / 60);
+    el("d-up").textContent = "开机 " + uh + "h" + um + "m";
+  }
+
+  function dashStart() {
+    dashTick();
+    if (!dashTimer) dashTimer = setInterval(dashTick, 2000);
+  }
+  function dashStop() {
+    if (dashTimer) { clearInterval(dashTimer); dashTimer = null; }
+  }
+
+  /* ---------- 进程管理（独立页面） ---------- */
+  var procScope = "chroot";      /* chroot | all */
+  var procRows = [];
+  var procSel = null;            /* 当前选中的 pid */
+  var procTimer = null;
+  var procEls = {};              /* pid -> 复用的 DOM 节点 */
+  var procBusy = false;          /* 防止并发刷新 */
+  var procTouch = 0;             /* 上次用户点击时间 */
+
+  function setScope(s) {
+    if (procScope === s && procRows.length) return;
+    procScope = s;
+    el("p-scope-chroot").classList.toggle("primary", s === "chroot");
+    el("p-scope-all").classList.toggle("primary", s === "all");
+    procSel = null;
+    procEls = {};
+    procRows = [];
+    el("plist").innerHTML = '<div class="empty">加载中…</div>';
+    el("p-kill").disabled = true;
+    loadProcs(true);
+  }
+  el("p-scope-chroot").onclick = function () { setScope("chroot"); };
+  el("p-scope-all").onclick = function () { setScope("all"); };
+
+  function procStartTimer() {
+    procStopTimer();
+    procTimer = setInterval(function () {
+      if (!el("page-procs").hidden) loadProcs(false);
+    }, 5000);
+  }
+  function procStopTimer() {
+    if (procTimer) { clearInterval(procTimer); procTimer = null; }
+  }
+
+  function stateLabel(st) {
+    var m = { R: "运行", S: "睡眠", D: "阻塞", Z: "僵尸", T: "停止", t: "跟踪停", X: "结束", I: "空闲" };
+    return m[st] || st || "?";
+  }
+
+  /* 每个 pid 只建一次 DOM，刷新时改文本而不是重建 */
+  function procEl(r) {
+    var e = procEls[r.pid];
+    if (e) return e;
+    var d = document.createElement("div");
+    d.className = "pitem";
+    d.dataset.pid = r.pid;
+    var n = document.createElement("div"); n.className = "pname";
+    var s = document.createElement("div"); s.className = "prss";
+    var m = document.createElement("div"); m.className = "pmeta";
+    var t = document.createElement("div"); t.className = "pstate";
+    d.appendChild(n); d.appendChild(s); d.appendChild(m); d.appendChild(t);
+    e = { root: d, name: n, rss: s, meta: m, state: t, key: "" };
+    procEls[r.pid] = e;
+    return e;
+  }
+
+  function procSetMeta(e, r) {
+    var key = r.ppid + "|" + r.user + "|" + r.cpu + "|" + r.run;
+    if (e.key === key) return;
+    e.key = key;
+    e.meta.innerHTML = "";
+    ["PID " + r.pid, "PPID " + r.ppid, r.user, "CPU " + r.cpu + "s", "存活 " + r.run + "s"].forEach(function (t) {
+      var sp = document.createElement("span");
+      sp.textContent = t;
+      e.meta.appendChild(sp);
+    });
+  }
+
+  function renderProcs() {
+    var box = el("plist");
+    var i;
+    if (!procRows.length) {
+      box.innerHTML = '<div class="empty">' + (procScope === "chroot" ? "chroot 内没有进程（未运行？）" : "没有进程") + "</div>";
+      procEls = {};
+      return;
+    }
+    var aliveMap = {};
+    for (i = 0; i < procRows.length; i++) {
+      var r = procRows[i];
+      var e = procEl(r);
+      aliveMap[r.pid] = 1;
+      if (e.name.textContent !== r.name) e.name.textContent = r.name;
+      var rssTxt = fmtSize(r.rss * 1024);
+      if (e.rss.textContent !== rssTxt) e.rss.textContent = rssTxt;
+      procSetMeta(e, r);
+      var lbl = stateLabel(r.state);
+      if (e.state.textContent !== lbl) e.state.textContent = lbl;
+      var cls = "pstate" + ((r.state === "Z" || r.state === "D") ? " z" : "");
+      if (e.state.className !== cls) e.state.className = cls;
+      var sel = (procSel === r.pid);
+      if (e.root.classList.contains("sel") !== sel) e.root.classList.toggle("sel", sel);
+      box.appendChild(e.root);   /* 已存在则移动，不重建 */
+    }
+    for (var pid in procEls) {
+      if (!aliveMap[pid]) {
+        var old = procEls[pid].root;
+        if (old.parentNode) old.parentNode.removeChild(old);
+        delete procEls[pid];
+      }
+    }
+    var em = box.querySelector(".empty");
+    if (em && em.parentNode) em.parentNode.removeChild(em);
+  }
+
+  /* 事件委托：列表刷新不会把点击吃掉 */
+  el("plist").addEventListener("click", function (ev) {
+    var t = ev.target;
+    while (t && t !== this && !(t.classList && t.classList.contains("pitem"))) t = t.parentNode;
+    if (!t || !t.classList || !t.classList.contains("pitem")) return;
+    var pid = t.dataset.pid;
+    procSel = (procSel === pid) ? null : pid;
+    procTouch = Date.now();
+    el("p-kill").disabled = !procSel;
+    var all = this.querySelectorAll(".pitem");
+    for (var i = 0; i < all.length; i++) {
+      all[i].classList.toggle("sel", all[i].dataset.pid === procSel);
+    }
+  });
+
+  async function loadProcs(manual) {
+    if (procBusy) return;
+    if (!manual && Date.now() - procTouch < 3000) return;   /* 用户刚点过，别抢 */
+    procBusy = true;
+    var box = el("plist");
+    try {
+      var raw = await sh(scriptCall("webui-procs.sh", procScope === "all" ? "all" : ""));
+      if (raw === null) { box.innerHTML = '<div class="empty">无 KSU 接口</div>'; return; }
+      var out = b64utf8(raw);
+      if (!out) out = String(raw || "").replace(/\r/g, "");
+      var cnt = 0;
+      var rows = [];
+      splitRows(out).forEach(function (l) {
+        if (l.indexOf("CNT=") === 0) { cnt = l.slice(4); return; }
+        if (l.indexOf("ERR=") === 0) { el("p-count").textContent = l.slice(4); return; }
+        var p = l.split("|");
+        if (p.length < 8) return;
+        rows.push({
+          pid: p[0], ppid: p[1], user: p[2], rss: Number(p[3]) || 0,
+          cpu: p[4], run: p[5], state: p[6],
+          name: p.slice(7).join("|")
+        });
+      });
+      procRows = rows;
+      el("p-count").textContent = (procScope === "chroot" ? "chroot 内" : "全部宿主") + " 共 " + (cnt || procRows.length) + " 个进程 · 按内存排序";
+      if (procSel && !procRows.some(function (r) { return r.pid === procSel; })) {
+        procSel = null;
+        el("p-kill").disabled = true;
+      }
+      renderProcs();
+    } finally {
+      procBusy = false;
+    }
+  }
+  el("p-refresh").onclick = function () { loadProcs(true); };
+
+  el("p-kill").onclick = async function () {
+    if (!procSel || procBusy) return;
+    var row = procRows.filter(function (r) { return r.pid === procSel; })[0] || {};
+    var warn = "确定结束该进程？\nPID " + procSel + "\n" + (row.name || "") +
+      (procScope === "all" ? "\n\n注意：这是宿主进程，结束可能导致应用异常" : "");
+    if (!(await confirmBox(warn, "结束进程"))) return;
+    var btn = el("p-kill");
+    var action = (procScope === "all" ? "killall:" : "kill:") + procSel;
+    btn.disabled = true;
+    btn.textContent = "结束中…";
+    try {
+      var raw = await sh(scriptCall("webui-procs.sh", action));
+      var out = b64utf8(raw) || String(raw || "");
+      var om = /^OK=(.*)$/m.exec(out);
+      var em = /^ERR=(.*)$/m.exec(out);
+      if (om) toast(om[1]);
+      else if (em) toast("失败：" + em[1]);
+      else toast("操作完成");
+    } finally {
+      procSel = null;
+      btn.textContent = "结束所选进程";
+      btn.disabled = true;
+      procTouch = 0;
+      await loadProcs(true);
+    }
+  };
+
   /* ---------- 挂载点弹层 ---------- */
   function closeMounts() { el("msheet").classList.remove("on"); }
   el("msheet-close").onclick = closeMounts;
@@ -910,12 +1433,67 @@
       document.querySelectorAll(".tab").forEach(function (x) { x.classList.remove("active"); });
       t.classList.add("active");
       var k = t.dataset.tab;
+      el("page-dash").hidden = k !== "dash";
       el("page-status").hidden = k !== "status";
       el("page-files").hidden = k !== "files";
-      el("hint").textContent = k === "files" ? "文件管理为 root 权限，谨慎操作" : "状态每 5 秒自动刷新";
-      if (k === "files") loadDir(CUR); else logStart();
+      el("page-procs").hidden = k !== "procs";
+      window.scrollTo(0, 0);
+      navShow();
+      if (k !== "procs") procStopTimer();
+      if (k === "dash") {
+        el("hint").textContent = "资源曲线每 2 秒采样一次";
+        dashStart();
+      } else if (k === "files") {
+        el("hint").textContent = "文件管理为 root 权限，谨慎操作";
+        dashStop();
+        loadDir(CUR);
+      } else if (k === "procs") {
+        el("hint").textContent = "先 TERM 再 KILL，仅 kill chroot 内进程时最安全";
+        dashStop();
+        setScope(procScope);
+        procStartTimer();
+      } else {
+        el("hint").textContent = "状态每 5 秒自动刷新";
+        dashStop();
+        logStart();
+      }
     };
   });
+
+  /* ---------- 滚动时收起 / 恢复底部导航 ---------- */
+  var navEl = document.getElementById("nav");
+  var navLastY = window.pageYOffset || 0;
+  var navHidden = false;
+
+  function navHide() {
+    if (!navEl || navHidden) return;
+    navHidden = true; navEl.classList.add("hide");
+  }
+  function navShow() {
+    if (!navEl || !navHidden) return;
+    navHidden = false; navEl.classList.remove("hide");
+  }
+
+  (function () {
+    var ticking = false;
+    window.addEventListener("scroll", function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        ticking = false;
+        var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var dy = y - navLastY;
+        if (Math.abs(dy) > 6) {
+          /* 手指上滑 = 页面往下滚 = 收起；回滑 = 恢复 */
+          if (dy > 0 && y > 90) navHide(); else navShow();
+          navLastY = y;
+        } else if (y <= 4) {
+          navShow();
+          navLastY = y;
+        }
+      });
+    }, { passive: true });
+  })();
 
   /* ---------- 文件管理器 ---------- */
   function iconOf(name, isDir, isLink) {

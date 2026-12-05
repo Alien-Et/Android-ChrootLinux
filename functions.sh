@@ -252,6 +252,22 @@ chroot_conf_get() {
     if [ -n "$_val" ]; then echo "$_val"; else echo "$_def"; fi
 }
 
+# 写入/更新 chroot.conf 的 KEY=VALUE（保留其它键）
+# 用法：chroot_conf_set PORT 31415
+chroot_conf_set() {
+    local _key="$1" _val="$2" _mp _tmp
+    _mp="${MODULE_DIR:-$MODPATH}/chroot.conf"
+    mkdir -p "$(dirname "$_mp")" 2>/dev/null
+    touch "$_mp" 2>/dev/null
+    _tmp="$_mp.tmp.$$"
+    awk -v k="$_key" -v v="$_val" '
+        index($0, k "=") == 1 { print k "=" v; done = 1; next }
+        { print }
+        END { if (!done) print k "=" v }
+    ' "$_mp" > "$_tmp" 2>/dev/null && mv "$_tmp" "$_mp"
+    rm -f "$_tmp" 2>/dev/null
+}
+
 # 取 SSH 端口；chroot.conf 缺失时现场随机生成并写回（不设固定兜底端口）
 chroot_port_ensure() {
     local _p="" _raw="" _try=0
@@ -265,7 +281,7 @@ chroot_port_ensure() {
         _try=$((_try + 1))
     done
     [ -n "$_p" ] || _p=$(( $(date +%s) % 40000 + 20000 ))
-    echo "PORT=$_p" > "${MODULE_DIR:-$MODPATH}/chroot.conf"
+    chroot_conf_set PORT "$_p"
     echo "$_p"
 }
 
@@ -276,9 +292,9 @@ update_module_desc() {
     _mp="${MODULE_DIR:-$MODPATH}/module.prop"
     [ -f "$_mp" ] || return 0
     [ -z "$_ip" ] && _ip=$(get_device_ip)
-    #密码从模块安装目录读（root 私有，重装时随模块目录重建）
-    _pw=$($busybox cat "${MODULE_DIR:-$MODPATH}/chroot-password.txt" 2>/dev/null | $busybox tr -d ' \r\n')
-    [ -z "$_pw" ] && _pw="见模块目录 chroot-password.txt"
+    #密码从 chroot.conf 的 PASS= 读（与 PORT/USER 同一份连接配置）
+    _pw=$(chroot_conf_get PASS)
+    [ -z "$_pw" ] && _pw="未设置（见 chroot.conf）"
     if [ "$_ip" = "127.0.0.1" ]; then _tag="仅本机"; else _tag="局域网"; fi
     _os=""
     [ -f /data/local/linux/rootfs-version.txt ] && _os=$($busybox cat /data/local/linux/rootfs-version.txt 2>/dev/null | $busybox tr -d ' \r\n')

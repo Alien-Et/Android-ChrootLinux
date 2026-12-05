@@ -50,6 +50,8 @@ jobs:
           sed -i "s/^version=.*/version=$TAG/" module.prop
           sed -i "s/^versionCode=.*/versionCode=$VERSION_CODE/" module.prop
           sed -i "s/^description=.*/description=连接IP:端口（安装后自动写入本描述）,用户root［$ROOTFS_LABEL］/" module.prop
+          SERIES="${UBUNTU_BASE_VERSION%%.*}"
+          sed -i "s#^updateJson=.*#updateJson=https://github.com/Alien-Et/Android-ChrootLinux/releases/latest/download/update-${SERIES}.json#" module.prop
           printf '%s\n' "$ROOTFS_LABEL" > rootfs-version.txt
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "VERSION=$VER" >> "$GITHUB_ENV"
@@ -79,8 +81,8 @@ jobs:
               names = z.namelist()
           if bad:
               raise SystemExit('bad zip entry: ' + bad)
-          if len(names) != 34:
-              raise SystemExit(f'expected 34 entries, got {len(names)}')
+          if len(names) != 36:
+              raise SystemExit(f'expected 36 entries, got {len(names)}')
           print('ZIP_OK entries=%d' % len(names))
           PY
           sha256sum "$ZIP" > "checksums-$UBUNTU_BASE_VERSION.txt"
@@ -140,7 +142,7 @@ jobs:
             echo "- \`ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip\`：Ubuntu 24.04.5 LTS arm64 rootfs"
             echo "- \`ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip\`：Ubuntu 26.04.1 LTS arm64 rootfs"
             echo "- 两个 zip 的模块脚本相同，区别只在内置 rootfs 版本"
-            echo "- 在 KernelSU / Magisk / APatch 中安装；安装界面可用音量键选择增量安装 / 替换安装 / 跳过 rootfs"
+            echo "- 在 KernelSU / Magisk / APatch 中安装；首次安装直接部署，已有系统时可用音量键选择升级 / 重装 / 仅更新模块"
             echo "- 连接信息（IP / 端口 / 密码）在模块描述和 WebUI 中查看"
             echo
             echo "### 包含"
@@ -153,6 +155,21 @@ jobs:
             cat dist/checksums.txt
             echo '```'
           } > dist/release-notes.md
+          for SERIES in 24 26; do
+            case "$SERIES" in
+              24) ZIP="ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip" ;;
+              *)  ZIP="ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip" ;;
+            esac
+            cat > "dist/update-${SERIES}.json" <<JSON
+          {
+            "version": "$TAG",
+            "versionCode": $VERSION_CODE,
+            "zipUrl": "https://github.com/Alien-Et/Android-ChrootLinux/releases/download/$TAG/$ZIP",
+            "changelog": "https://github.com/Alien-Et/Android-ChrootLinux/releases/tag/$TAG"
+          }
+          JSON
+            echo "WROTE dist/update-${SERIES}.json -> $ZIP"
+          done
           echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Create GitHub Release
@@ -164,6 +181,8 @@ jobs:
           gh release create "$TAG" \
             dist/ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip \
             dist/ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip \
+            dist/update-24.json \
+            dist/update-26.json \
             dist/checksums.txt \
             --title "ChrootLinux $TAG" \
             --notes-file dist/release-notes.md \

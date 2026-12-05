@@ -1,6 +1,7 @@
 id=ChrootLinux
 name=ChrootLinux
-version=v1.0.0
-versionCode=10000
+version=v1.1.0
+versionCode=10100
+updateJson=https://github.com/Alien-Et/Android-ChrootLinux/releases/latest/download/update-26.json
 author=👻阿飘
 description=连接IP:端口（安装后自动写入本描述）,用户root［Ubuntu 26.04.1 LTS arm64］

@@ -149,9 +149,14 @@ esac
 # ---- 4. 只保留最近 10 份 shadow 备份 ----
 ls -1t "$SHADOW_HOST".bak.* 2>/dev/null | sed -n '11,$p' | while read -r f; do rm -f "$f"; done
 
-# ---- 5. 同步密码文件 + 重写 module.prop 描述 ----
-printf '%s' "$PW" > "$M/chroot-password.txt" 2>/dev/null
-chmod 600 "$M/chroot-password.txt" 2>/dev/null
+# ---- 5. 同步 chroot.conf（PASS）+ 重写 module.prop 描述 ----
+# 密码并入 chroot.conf，与 PORT/USER 同一份连接配置；不能整体覆盖，只改 PASS 行
+CF="$M/chroot.conf"
+touch "$CF" 2>/dev/null
+_tmp="$CF.tmp.$$"
+awk -v v="$PW" 'index($0,"PASS=")==1 {print "PASS=" v; d=1; next} {print} END{ if(!d) print "PASS=" v }' "$CF" > "$_tmp" 2>/dev/null && mv "$_tmp" "$CF"
+rm -f "$_tmp" 2>/dev/null
+chmod 600 "$CF" 2>/dev/null
 
 [ "$SELFTEST" = "0" ] && sh "$M/webui-desc.sh" >/dev/null 2>&1
 

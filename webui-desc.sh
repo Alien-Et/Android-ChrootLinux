@@ -5,8 +5,8 @@ M=/data/adb/modules/ChrootLinux
 [ -d "$M" ] || M=/data/adb/modules_update/ChrootLinux
 
 P=$(grep '^PORT=' "$M/chroot.conf" 2>/dev/null | cut -d= -f2)
-W=""
-[ -f "$M/chroot-password.txt" ] && W=$(tr -d '\r\n' < "$M/chroot-password.txt" 2>/dev/null)
+W=$(grep '^PASS=' "$M/chroot.conf" 2>/dev/null | head -1 | cut -d= -f2-)
+[ -z "$W" ] && W="未设置"
 
 LAN=""
 for d in wlan0 eth0 wlan1; do

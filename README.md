@@ -10,12 +10,15 @@
 
 - 持久化：`/root`、`/workspace`、`/usr/local`、`/opt` 绑定到 `/data/local/linux/` 下，重装不丢
 - SSH host key 跨重装保留，客户端不会报指纹变更
-- 端口随机（20000–59999）、root 密码 12 位随机，写入模块描述
+- 端口随机（20000–59999）、root 密码 12 位随机；连接信息（`PORT`/`USER`/`PASS`）统一存 `chroot.conf`，模块描述由它渲染
 - 密码可随时在 WebUI 里改（状态页「密码」行右侧「修改」），改完立即生效、无需重启 SSH
 - `/data` 白名单挂载：应用目录只读，仅 `media`、`local/tmp` 可写
 - chroot 内自动补 `/dev/fd` 与 `/dev/stdin|stdout|stderr` 软链（`/dev` 是 tmpfs，重启重建后由 `create_chroot_fd` 补回，Ghidra、bash 进程替换等依赖它）
 - 厂商分区（`system_ext` / `product` / `my_*` / `*_dlkm`）只读挂载，`screencap`、`app_process` 可用
-- 安装界面音量键选择「增量 / 替换 / 跳过」：跨版本建议替换安装，旧 rootfs 自动打包为 bak
+- 首次安装直接部署（不询问）；已有系统时音量键选择「升级 / 重装 / 仅更新模块」：跨版本建议重装系统，旧 rootfs 自动打包为 bak
+- WebUI 四页：仪表盘（CPU / GPU / 内存 / 磁盘曲线）、状态（地址 / 账号 / 日志）、文件管理、进程管理
+- 仪表盘顶部实时显示 SoC、温度、负载、开机时长，另有磁盘读写速率与网络上下行速率
+- 进程管理支持「chroot 内 / 全部进程」两种范围，选中后先 TERM 再 KILL
 - WebUI 显示当前 chroot 系统版本，并可管理 RootFS 备份（删除 / 回滚）
 - RootFS 备份/回滚统一由 `rootfs-bak.sh` 处理，安装器与 WebUI 共用同一套逻辑；WebUI 也支持手动立即备份
 - 安装时自动停止运行中的 chroot，支持 `/data/local/linux/.no_auto_stop` 保护长任务
@@ -24,7 +27,7 @@
 ## 安装
 
 1. 在 KernelSU / Magisk / APatch 中安装 `ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip`（Ubuntu 24.04.5 LTS）或 `ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip`（Ubuntu 26.04.1 LTS）
-2. 安装完成后，模块描述里会显示 `连接<IP>:<端口>,用户root,密码:<密码>`
+2. 安装完成后，模块描述里会显示 `连接<IP>:<端口>,用户root,密码:<密码>`（同一份连接信息保存在模块目录的 `chroot.conf`）
 3. 连接：
 
 ```sh
@@ -34,7 +37,14 @@ sftp -P <端口> root@<IP>
 
 ## 日常操作
 
-**KernelSU / APatch**：模块卡片上的「打开」→ WebUI 里点「启动 / 停止」。界面是深色毛玻璃风格（大圆角卡片 + `backdrop-filter` 模糊 + 背景光斑）。
+**KernelSU / APatch**：模块卡片上的「打开」→ WebUI 里点「启动 / 停止」。界面是深色毛玻璃风格（大圆角卡片 + `backdrop-filter` 模糊 + 背景光斑），底部是悬浮胶囊导航，四个页签：
+
+| 页签 | 内容 |
+|---|---|
+| 仪表盘 | CPU / GPU / 内存 / 存储四条曲线（最近 2 分钟）+ 实时卡片（CPU / GPU / 内存 / 存储 / 磁盘 I/O / 网络）+ SoC / 温度 / 负载 / 开机时长 |
+| 状态 | 连接地址、用户名密码、系统版本、挂载点、RootFS 备份、SSH 日志 |
+| 文件 | 浏览 chroot 目录，预览/编辑/新建/重命名/删除/上传 |
+| 进程 | chroot 内或全部进程列表，选中后结束进程 |
 
 **Magisk**（没有 WebUI 机制）：用模块目录里的同名脚本。
 
@@ -70,14 +80,14 @@ set.sh
 | 篇 | 内容 |
 |---|---|
 | [01 整体架构](docs/01.整体架构.md) | 目录布局、文件职责、三条执行链、挂载顺序 |
-| [02 安装流程](docs/02.安装流程.md) | customize.sh 全流程、增量/替换/跳过三种安装模式、随机端口密码 |
+| [02 安装流程](docs/02.安装流程.md) | customize.sh 全流程、首次自动全新安装、升级/重装/仅更新模块三种模式、随机端口密码 |
 | [03 启动与停止](docs/03.启动与停止.md) | service / start / stop 三条链路 |
 | [04 挂载体系](docs/04.挂载体系.md) | dev、Android 桥接、/data 白名单、厂商分区、持久区、/dev/fd 补链 |
 | [05 持久化设计](docs/05.持久化设计.md) | 五个持久目录、host key 生命周期 |
 | [06 SSH 与网络](docs/06.SSH与网络.md) | 端口、密码、IP 判定、sshd 启动策略、DNS、兼容组 |
 | [07 自动停止与保护开关](docs/07.自动停止与保护开关.md) | stop_running_chroot 原理与实测 |
 | [08 排障手册](docs/08.排障手册.md) | 故障速查表与逐项处理 |
-| [09 KernelSU WebUI](docs/09.KSU-WebUI.md) | 网页控制面板：状态、启停、改密码、文件管理、日志 |
+| [09 KernelSU WebUI](docs/09.KSU-WebUI.md) | 网页控制面板：悬浮导航四页签、仪表盘（曲线 / IO / 网速）、状态、启停、改密码、文件管理、进程管理、模块更新机制 |
 | [10 总结](docs/10.总结.md) | 设计取舍、能力清单、已知问题、演进记录 |
 
 ## 环境要求

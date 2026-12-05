@@ -72,6 +72,22 @@ leftover_mount_count() {
     awk -v p="$1" 'index($2, p) == 1' /proc/mounts 2>/dev/null | wc -l
 }
 
+# 写入/更新 chroot.conf 的 KEY=VALUE（保留其它键）
+# 密码并入 chroot.conf 后，不能再像以前那样 `echo > chroot.conf` 整体覆盖
+# 用法：conf_set PORT 31415 "$MODPATH/chroot.conf"
+conf_set() {
+    local _k="$1" _v="$2" _f="$3" _t
+    [ -n "$_f" ] || return 1
+    touch "$_f" 2>/dev/null
+    _t="$_f.tmp.$$"
+    awk -v k="$_k" -v v="$_v" '
+        index($0, k "=") == 1 { print k "=" v; done = 1; next }
+        { print }
+        END { if (!done) print k "=" v }
+    ' "$_f" > "$_t" 2>/dev/null && mv "$_t" "$_f"
+    rm -f "$_t" 2>/dev/null
+}
+
 # 自动停止运行中的 chroot（重装/升级免手动 stop）
 # 策略 C：默认自动停；若存在 $LINUX_DIR/.no_auto_stop 标记则中止，保护长任务
 stop_running_chroot() {
@@ -103,7 +119,7 @@ stop_running_chroot() {
     done
 }
 
-# ── 安装策略：增量安装，绝不删除已有系统 ──
+# ── 安装策略：升级安装只补缺失，绝不删除已有系统 ──
 #
 # 铁律：无论这次安装是否需要动到文件，动手前都必须先把 $mnt 下的绑定挂载
 # 全部卸载。rm -rf 与 cp 都会「穿透」仍然生效的挂载点，把宿主真实目录
@@ -121,23 +137,27 @@ if [ -n "$_bb" ]; then _CP="$_bb cp"; else _CP="cp"; fi
 
 # ── 安装模式选择 ──
 # 音量下切换，音量上确认。ASH_STANDALONE=1 下用 /system/bin/getevent -qlc 1 读取一次按键；
-# 无按键时 10 秒内自动采用默认项：增量安装。
+# 无按键时 30 秒（墙钟计时）后自动采用默认项。
+# 首次安装（无现有系统）不弹菜单，直接走全新安装。
 # 也可预先写入 /data/local/linux/.install-mode（incremental|replace|skip）做无人值守安装。
 install_mode_label() {
     case "$1" in
-        incremental) echo "增量安装（保留现有文件，只补缺失）" ;;
-        replace) echo "替换安装（旧 rootfs 打包为 bak，然后部署新系统）" ;;
-        skip) echo "跳过 rootfs（只安装模块更新，不安装/替换 rootfs）" ;;
+        incremental) echo "升级安装（保留现有系统，只补缺失文件）" ;;
+        replace) echo "重装系统（旧系统打包备份后全新部署）" ;;
+        skip) echo "仅更新模块（不动 Linux 系统）" ;;
         *) echo "未知" ;;
     esac
 }
 
 read_install_key() {
-    local _event _idle=0
+    local _event _deadline
     # 参考 OpenList-Magisk 的 until_key：
     # getevent 只接受一个 device 参数，不能传 /dev/input/event*（会直接打印 usage）。
     # 不传设备时由 getevent 自行读取输入事件，再用 awk 取 EV_KEY / DOWN 的键名。
-    while :; do
+    # 用墙钟计时：getevent 每次最多阻塞 1 秒，杂散事件又会提前返回，
+    # 按「循环次数×0.5 秒」算出来的实际时长会飘（原「10 秒」实测 10~30 秒）。
+    _deadline=$(( $(date +%s) + ${INSTALL_KEY_TIMEOUT:-30} ))
+    while [ "$(date +%s)" -lt "$_deadline" ]; do
         if [ -n "$_bb" ]; then
             _event=$("$_bb" timeout 1 getevent -qlc 1 2>/dev/null | awk '{if ($2=="EV_KEY" && $4=="DOWN") {print $3; exit}}')
         else
@@ -147,10 +167,9 @@ read_install_key() {
             KEY_VOLUMEUP) echo UP; return ;;
             KEY_VOLUMEDOWN) echo DOWN; return ;;
         esac
-        _idle=$((_idle + 1))
-        [ "$_idle" -ge 20 ] && { echo NONE; return; }
-        sleep 0.5 2>/dev/null || sleep 1
+        sleep 0.2 2>/dev/null || sleep 1
     done
+    echo NONE
 }
 
 choose_install_mode() {
@@ -167,12 +186,20 @@ choose_install_mode() {
         esac
     fi
 
+    # 首次安装：没有现有 rootfs（含改名前的旧目录），不存在「保留/替换」的选择，
+    # 直接按全新安装处理，省掉菜单和 30 秒等待。
+    if [ ! -d "$mnt/usr/bin" ] && [ ! -d "$LINUX_DIR/chroot-linux-ubuntu/usr/bin" ]; then
+        INSTALL_MODE="incremental"
+        ui_print "- 未检测到已有系统，执行全新安装"
+        return 0
+    fi
+
     ui_print ""
     ui_print "安装模式选择："
     ui_print "  1. $(install_mode_label incremental)"
     ui_print "  2. $(install_mode_label replace)"
     ui_print "  3. $(install_mode_label skip)"
-    ui_print "  音量下切换，音量上确认；10 秒无操作默认：$(install_mode_label incremental)"
+    ui_print "  音量下切换，音量上确认；30 秒无操作默认：$(install_mode_label incremental)"
     ui_print "> 当前：$(install_mode_label incremental)"
     while [ "$_confirmed" = "0" ]; do
         _key=$(read_install_key)
@@ -199,19 +226,31 @@ choose_install_mode() {
 }
 
 # 安装器不再自己实现备份，只调用公共 rootfs-bak.sh，并把输出转成 ui_print
+# 流式输出：备份要跑几分钟，若等结束再一次性打印，安装界面会像卡死。
+# 这里后台跑 + 轮询日志新增行，边跑边 ui_print（含脚本自己打的百分比进度）。
 run_rootfs_bak() {
     local _log="$LINUX_DIR/.rootfs-bak.log"
-    local _line
+    local _line _rc _pid _n=0 _new
     : > "$_log" 2>/dev/null || return 1
     # 用 sh 拉起：安装器解压 zip 不保留执行位（全 644），不能依赖 x 位
-    if sh "$MODPATH/rootfs-bak.sh" "$@" > "$_log" 2>&1; then
-        while IFS= read -r _line; do ui_print "$_line"; done < "$_log"
-        rm -f "$_log"
-        return 0
-    fi
-    while IFS= read -r _line; do ui_print "$_line"; done < "$_log"
-    rm -f "$_log"
-    return 1
+    sh "$MODPATH/rootfs-bak.sh" "$@" > "$_log" 2>&1 &
+    _pid=$!
+    while kill -0 "$_pid" 2>/dev/null; do
+        _new=$(sed -n "$((_n + 1)),\$p" "$_log" 2>/dev/null)
+        if [ -n "$_new" ]; then
+            printf '%s\n' "$_new" | while IFS= read -r _line; do ui_print "$_line"; done
+            _n=$(wc -l < "$_log" 2>/dev/null | tr -d ' ')
+            [ -z "$_n" ] && _n=0
+        fi
+        sleep 0.5
+    done
+    wait "$_pid"
+    _rc=$?
+    # 收尾：把循环退出后写入的最后几行也打出来
+    _new=$(sed -n "$((_n + 1)),\$p" "$_log" 2>/dev/null)
+    [ -n "$_new" ] && printf '%s\n' "$_new" | while IFS= read -r _line; do ui_print "$_line"; done
+    rm -f "$_log" 2>/dev/null
+    return "$_rc"
 }
 
 choose_install_mode
@@ -289,7 +328,7 @@ if [ -d "$mnt/usr/bin" ]; then
     # ═══ 增量安装 ═══
     # 已存在系统：只补齐缺失的文件，已存在的一律保留。
     # 用户数据、软件配置、apt 装过的包、SSH 密钥全在这里，绝不能覆盖。
-    ui_print "- 检测到已有系统，增量安装（只补缺失文件，保留现有内容）"
+    ui_print "- 检测到已有系统，升级安装（只补缺失文件，保留现有内容）"
 
     # 单遍受控合并。
     # 【注意】不能用 cp -n：busybox 与 toybox 的 no-clobber 都是退化实现，
@@ -327,7 +366,7 @@ if [ -d "$mnt/usr/bin" ]; then
     done <<EOF
 $(cd "$SRC_DIR" 2>/dev/null && find . \( -type f -o -type l -o -type d \) 2>/dev/null)
 EOF
-    ui_print "- 增量安装完成：补齐 $_restored 项，保留 $_kept 项"
+    ui_print "- 升级安装完成：补齐 $_restored 项，保留 $_kept 项"
 
     _ok=0
     for _c in usr/bin/bash usr/bin/apt usr/bin/dpkg usr/sbin/sshd; do
@@ -459,7 +498,9 @@ else
             _try=$((_try + 1))
         done
         [ -z "$CHROOT_PORT" ] && CHROOT_PORT=$(( $(date +%s) % 40000 + 20000 ))
-        echo "PORT=$CHROOT_PORT" > "$MODPATH/chroot.conf"
+        : > "$MODPATH/chroot.conf"
+        conf_set PORT "$CHROOT_PORT" "$MODPATH/chroot.conf"
+        conf_set USER root "$MODPATH/chroot.conf"
 
         #配置sshd
         if [ -f "$mnt/etc/ssh/sshd_config" ]; then
@@ -494,10 +535,12 @@ else
             if [ "$CHROOT_IP" = "127.0.0.1" ]; then CHROOT_TAG="仅本机"; else CHROOT_TAG="局域网"; fi
             echo "description=连接$CHROOT_IP:$CHROOT_PORT($CHROOT_TAG),用户root,密码:$ROOT_PW［$ROOTFS_LABEL］" >> "$MODPATH/module.prop"
         fi
-        #密码存模块安装目录：重装时随模块目录重建，与 chpasswd 的新密码一致
-        echo "$ROOT_PW" > "$MODPATH/chroot-password.txt" 2>/dev/null
-        chmod 600 "$MODPATH/chroot-password.txt" 2>/dev/null
-        #清理历史位置（chroot 内 / sdcard）
+        #密码并入 chroot.conf（PASS=），与 PORT/USER 同一份连接配置
+        #chroot.conf 在模块目录内，/data/adb 只有 root 可读；再收紧到 600
+        conf_set PASS "$ROOT_PW" "$MODPATH/chroot.conf"
+        chmod 600 "$MODPATH/chroot.conf" 2>/dev/null
+        #清理历史位置（独立密码文件 / chroot 内 / sdcard）
+        rm -f "$MODPATH/chroot-password.txt" 2>/dev/null
         rm -f "$mnt/root/.chroot-password.txt" 2>/dev/null
         rm -f /sdcard/chroot-root-password.txt 2>/dev/null
 
@@ -523,7 +566,7 @@ else
 
         ui_print "- SFTP 预装完成 (端口 $CHROOT_PORT, 用户 root)"
         ui_print "- root 密码: $ROOT_PW"
-        ui_print "- 已写入模块描述，密码文件: /data/adb/modules/ChrootLinux/chroot-password.txt"
+        ui_print "- 已写入模块描述与 chroot.conf（PASS）"
         ui_print "! 登录后请尽快修改密码，建议改用密钥登录"
     fi
 
@@ -543,12 +586,16 @@ fi
 
 printf '%s\n' "$ROOTFS_LABEL" > "$LINUX_DIR/rootfs-version.txt" 2>/dev/null
 else
-    ui_print "- 跳过 rootfs：不停止、不卸载、不安装系统，仅更新模块文件"
+    ui_print "- 仅更新模块：不停止、不卸载、不安装系统，只替换模块文件"
     OLD_MODULE=/data/adb/modules/ChrootLinux
     if [ -d "$OLD_MODULE" ] && [ "$OLD_MODULE" != "$MODPATH" ]; then
-        for _f in chroot.conf chroot-password.txt; do
-            [ -f "$OLD_MODULE/$_f" ] && cp -f "$OLD_MODULE/$_f" "$MODPATH/$_f" 2>/dev/null
-        done
+        [ -f "$OLD_MODULE/chroot.conf" ] && cp -f "$OLD_MODULE/chroot.conf" "$MODPATH/chroot.conf" 2>/dev/null
+        # 旧版本把密码放在独立文件：迁移进 chroot.conf 的 PASS=
+        if [ -f "$OLD_MODULE/chroot-password.txt" ] && ! grep -q '^PASS=' "$MODPATH/chroot.conf" 2>/dev/null; then
+            _old_pw=$(tr -d ' \r\n' < "$OLD_MODULE/chroot-password.txt" 2>/dev/null)
+            [ -n "$_old_pw" ] && conf_set PASS "$_old_pw" "$MODPATH/chroot.conf"
+        fi
+        rm -f "$MODPATH/chroot-password.txt" 2>/dev/null
         _old_desc=$(grep '^description=' "$OLD_MODULE/module.prop" 2>/dev/null | head -1)
         if [ -n "$_old_desc" ] && [ -f "$MODPATH/module.prop" ]; then
             sed -i '/^description=/d' "$MODPATH/module.prop" 2>/dev/null
@@ -559,6 +606,7 @@ else
 fi
 
 rm -f "$MODPATH/$tar_name.tar.gz" 2>/dev/null
+rm -f "$MODPATH/chroot-password.txt" 2>/dev/null
 
 ui_print "- 安装完成！"
 ui_print ""
@@ -600,6 +648,8 @@ set_perm $MODPATH/webui-mounts.sh 0 0 0755
 set_perm $MODPATH/webui-desc.sh 0 0 0755
 set_perm $MODPATH/webui-account.sh 0 0 0755
 set_perm $MODPATH/webui-baks.sh 0 0 0755
+set_perm $MODPATH/webui-procs.sh 0 0 0755
+set_perm $MODPATH/webui-dash.sh 0 0 0755
 set_perm $MODPATH/rootfs-bak.sh 0 0 0755
 
 #默认权限请勿删除
