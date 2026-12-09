@@ -61,6 +61,12 @@ set.sh
 
 不再往 `/sdcard` 放入口脚本（旧版本留下的会被安装过程自动清掉）。
 
+**卸载**：在 root 管理器里直接移除模块。`uninstall.sh` 会先停 chroot、卸干净全部宿主挂载，再只删 rootfs；`root_home` / `workspace` / `usr_local` / `opt` / `etc_ssh` / `bak` 与 sdcard 用户数据都会保留。想连 rootfs 一起保留（只卸模块）：
+
+```sh
+su -c 'touch /data/adb/modules/ChrootLinux/.keep_rootfs_on_uninstall'
+```
+
 ## 目录约定
 
 ```

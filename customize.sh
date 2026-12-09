@@ -725,6 +725,7 @@ ui_print "- Setting permissions"
 #设置权限
 set_perm $MODPATH/start-$tar_name.sh 0 0 0755
 set_perm $MODPATH/stop-$tar_name.sh 0 0 0755
+set_perm $MODPATH/uninstall.sh 0 0 0755
 set_perm $MODPATH/functions.sh 0 0 0644
 set_perm $MODPATH/set.sh 0 0 0755
 if [ "$INSTALL_MODE" != "skip" ] && [ -f "$mnt/usr/bin/set.sh" ]; then

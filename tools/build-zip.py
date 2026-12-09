@@ -18,6 +18,7 @@ FILES = [
     'set.sh',
     'start-chroot-linux-ubuntu.sh',
     'stop-chroot-linux-ubuntu.sh',
+    'uninstall.sh',
     'system.prop',
     'README.md',
     'rootfs-version.txt',
