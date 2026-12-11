@@ -14,6 +14,7 @@
 - 密码可随时在 WebUI 里改（状态页「密码」行右侧「修改」），改完立即生效、无需重启 SSH
 - `/data` 白名单挂载：应用目录只读，仅 `media`、`local/tmp` 可写
 - chroot 内自动补 `/dev/fd` 与 `/dev/stdin|stdout|stderr` 软链（`/dev` 是 tmpfs，重启重建后由 `create_chroot_fd` 补回，Ghidra、bash 进程替换等依赖它）
+- GPU 设备节点（`kgsl-3d0` / `dri` / `dma_heap`）自动创建，Adreno 硬件加速可用；Mesa Turnip/zink 驱动需按 `docs/04.挂载体系.md` 自行编译
 - 厂商分区（`system_ext` / `product` / `my_*` / `*_dlkm`）只读挂载，`screencap`、`app_process` 可用
 - 首次安装直接部署（不询问）；已有系统时音量键选择「升级 / 重装 / 仅更新模块」：跨版本建议重装系统，旧 rootfs 自动打包为 bak
 - WebUI 四页：仪表盘（CPU / GPU / 内存 / 磁盘曲线）、状态（地址 / 账号 / 日志）、文件管理、进程管理

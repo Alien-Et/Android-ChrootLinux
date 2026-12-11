@@ -323,6 +323,41 @@ _is_mounted() {
         /proc/mounts 2>/dev/null
 }
 
+# 从 sysfs 的 dev 文件创建字符设备节点
+# GPU/DRM/dma_heap 的 major 号由内核动态分配（本机 kgsl=471、dri=226、dma_heap=248），
+# 写死会在别的机型或内核版本上失效，必须从 /sys/class/*/dev 读。
+add_dev_from_sysfs() {
+    local _src="$1" _dst="$2" _maj _min
+    [ -e "$_src/dev" ] || return 0
+    set -- $(tr ':' ' ' < "$_src/dev")
+    _maj=$1; _min=$2
+    mkdir -p "$(dirname "$_dst")" 2>/dev/null
+    if [ ! -e "$_dst" ]; then
+        mknod "$_dst" c "$_maj" "$_min" 2>/dev/null || { bllog "[-] mknod $_dst 失败"; return 0; }
+    fi
+    chmod 666 "$_dst" 2>/dev/null
+    bllog "[+] created $_dst ($_maj:$_min)"
+}
+
+# GPU / 图形 / dma-buf 设备节点
+# kgsl-3d0  : Adreno 3D 核心（Mesa freedreno kgsl 后端、Vulkan turnip 用）
+# dri/card0 : DRM 显示控制器（kmscube/直接 scanout 用，会与 SurfaceFlinger 抢显示）
+# dri/renderD128 : DRM render node（EGL/GBM 无窗口渲染用）
+# dma_heap  : dma-buf 堆（图形/视频硬解/相机共享缓冲区用）
+create_chroot_gpu() {
+    local _h _name
+    add_dev_from_sysfs /sys/class/kgsl/kgsl-3d0  "$mnt/dev/kgsl-3d0"
+    add_dev_from_sysfs /sys/class/drm/card0      "$mnt/dev/dri/card0"
+    add_dev_from_sysfs /sys/class/drm/renderD128 "$mnt/dev/dri/renderD128"
+    [ -d /sys/class/dma_heap ] || return 0
+    mkdir -p "$mnt/dev/dma_heap" 2>/dev/null
+    for _h in /sys/class/dma_heap/*/dev; do
+        [ -e "$_h" ] || continue
+        _name=$(basename "$(dirname "$_h")")
+        add_dev_from_sysfs "/sys/class/dma_heap/$_name" "$mnt/dev/dma_heap/$_name"
+    done
+}
+
 # 卸载某路径下的全部残留挂载（按挂载表深度逆序，不依赖固定清单）
 unmount_leftover_mounts() {
     local _base="$1" _round=0 _list
@@ -589,6 +624,9 @@ mount_linux_chroot() {
 
     # 如果需要访问宿主机设备，创建特定设备节点
     [ -e "/dev/net/tun" ] && [ ! -e "$mnt/dev/net/tun" ] && mkdir -p $mnt/dev/net && mknod $mnt/dev/net/tun c 10 200 2>/dev/null
+
+    # GPU / 图形 / dma-buf 节点（Mesa freedreno kgsl 后端、Vulkan、视频硬解用）
+    create_chroot_gpu
 
     # /dev/pts
     if ! _is_mounted "$mnt/dev/pts"; then
