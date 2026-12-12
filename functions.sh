@@ -773,7 +773,6 @@ mount_linux_chroot() {
     $busybox sysctl -w net.ipv4.ip_forward=1 2>/dev/null
     echo "127.0.0.1		 localhost linux" > $mnt/etc/hosts
     echo "::1				 localhost ip6-localhost ip6-loopback" >> $mnt/etc/hosts
-    # chroot 与 Android 共享 UTS 命名空间，linux 仅作为 chroot 内的 hosts 别名。
 
     bllog "[+] 所有挂载完成"
 }
