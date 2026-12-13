@@ -771,10 +771,8 @@ mount_linux_chroot() {
 
     # 网络设置
     $busybox sysctl -w net.ipv4.ip_forward=1 2>/dev/null
-    echo "127.0.0.1		 localhost linux" > $mnt/etc/hosts
-    echo "::1				 localhost ip6-localhost ip6-loopback" >> $mnt/etc/hosts
-    if [ -d "$mnt/proc/sys/kernel" ]; then
-        echo "linux" > $mnt/proc/sys/kernel/hostname 2>/dev/null
+    if [ ! -L "$mnt/etc/hosts" ] && [ ! -s "$mnt/etc/hosts" ]; then
+        printf '%s\n' '127.0.0.1 localhost' '::1 localhost ip6-localhost ip6-loopback' > "$mnt/etc/hosts"
     fi
 
     bllog "[+] 所有挂载完成"
