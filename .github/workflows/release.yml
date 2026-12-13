@@ -207,6 +207,13 @@ jobs:
             cat dist/checksums.txt
             echo '```'
           } > dist/release-notes.md
+          # 管理器的「更新日志」会 GET changelog 指向的 URL 并原样显示，
+          # 不能指向 Release 网页（HTML 源码会直接显示出来）。单独产出纯文本。
+          {
+            echo "$TAG"
+            echo
+            printf '%s\n' "$UPDATES"
+          } > dist/changelog.txt
           for SERIES in 24 26; do
             case "$SERIES" in
               24) ZIP="ChrootLinux-Ubuntu24.04.5-LTS-arm64.zip" ;;
@@ -217,7 +224,7 @@ jobs:
             "version": "$TAG",
             "versionCode": $VERSION_CODE,
             "zipUrl": "https://github.com/Alien-Et/Android-ChrootLinux/releases/download/$TAG/$ZIP",
-            "changelog": "https://github.com/Alien-Et/Android-ChrootLinux/releases/tag/$TAG"
+            "changelog": "https://github.com/Alien-Et/Android-ChrootLinux/releases/download/$TAG/changelog.txt"
           }
           JSON
             echo "WROTE dist/update-${SERIES}.json -> $ZIP"
@@ -236,6 +243,7 @@ jobs:
             dist/update-24.json \
             dist/update-26.json \
             dist/checksums.txt \
+            dist/changelog.txt \
             --title "ChrootLinux $TAG" \
             --notes-file dist/release-notes.md \
             --verify-tag
