@@ -181,6 +181,10 @@ actual_rootfs_label() {
 }
 
 read_install_key() {
+    # 整段包在 { } 2>/dev/null 里：timeout 杀掉 getevent 时 mksh 会打印
+    # "Terminated"，30 秒等待能刷出二三十条，把「当前：…」全淹掉。
+    # 按键结果走 stdout，不受影响。
+    {
     local _event _deadline
     # 参考 OpenList-Magisk 的 until_key：
     # getevent 只接受一个 device 参数，不能传 /dev/input/event*（会直接打印 usage）。
@@ -201,6 +205,7 @@ read_install_key() {
         sleep 0.2 2>/dev/null || sleep 1
     done
     echo NONE
+    } 2>/dev/null
 }
 
 choose_install_mode() {
@@ -325,6 +330,21 @@ run_rootfs_bak() {
 }
 
 choose_install_mode
+
+# ── 继承旧模块的连接配置与描述 ──
+# 升级安装 / 仅更新模块要沿用；重装系统会重新生成（rootfs 换了，旧密码哈希已不在）
+OLD_MODULE=/data/adb/modules/ChrootLinux
+OLD_DESC=""
+if [ -d "$OLD_MODULE" ] && [ "$OLD_MODULE" != "$MODPATH" ]; then
+    [ -f "$OLD_MODULE/chroot.conf" ] && cp -f "$OLD_MODULE/chroot.conf" "$MODPATH/chroot.conf" 2>/dev/null
+    # 旧版本把密码放在独立文件：迁移进 chroot.conf 的 PASS=
+    if [ -f "$OLD_MODULE/chroot-password.txt" ] && ! grep -q '^PASS=' "$MODPATH/chroot.conf" 2>/dev/null; then
+        _old_pw=$(tr -d ' \r\n' < "$OLD_MODULE/chroot-password.txt" 2>/dev/null)
+        [ -n "$_old_pw" ] && conf_set PASS "$_old_pw" "$MODPATH/chroot.conf"
+    fi
+    rm -f "$MODPATH/chroot-password.txt" 2>/dev/null
+    OLD_DESC=$(grep '^description=' "$OLD_MODULE/module.prop" 2>/dev/null | head -1)
+fi
 
 if [ "$INSTALL_MODE" != "skip" ]; then
 # ── 旧目录名兼容：chroot-linux-ubuntu → ubuntu ──
@@ -510,7 +530,6 @@ done
 if [ -z "$busybox" ]; then
     ui_print "! 未找到 busybox，跳过 SFTP 预装"
 else
-    ui_print "- 正在预装 openssh-server (含 SFTP)..."
 
     #挂载必要的虚拟文件系统
     mkdir -p $mnt/dev $mnt/proc $mnt/sys $mnt/run
@@ -542,11 +561,14 @@ else
     # Ubuntu 26.04.1 rootfs 已在 CI 里预装 openssh-server；
     # 只有老 rootfs 或缺 sshd 时才现场 apt 安装，避免每次安装都强依赖网络。
     if [ ! -x "$mnt/usr/sbin/sshd" ]; then
+        ui_print "- 正在预装 openssh-server (含 SFTP)..."
         $busybox chroot $mnt /usr/bin/env -i \
             PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             HOME=/root TERM=dumb TMPDIR=/tmp TMP=/tmp TEMP=/tmp \
             DEBIAN_FRONTEND=noninteractive \
             /bin/sh -c "mkdir -p /tmp && chmod 1777 /tmp && apt-get update && apt-get install -y openssh-server && dpkg --configure -a"
+    else
+        ui_print "- 检测到 openssh-server，跳过安装"
     fi
 
     #postinst 可能因临时原因中断，补一次 configure 兜底
@@ -563,24 +585,44 @@ else
         ui_print "! openssh-server 安装失败（可能未联网）"
         ui_print "! 启动 chroot 后手动执行 set.sh 即可补齐"
     else
-        #随机 SSH 端口（20000-59999），避开常见服务端口；被占用则重试
-        CHROOT_PORT=""
-        _try=0
-        while [ $_try -lt 8 ]; do
-            _raw=$($busybox od -An -N2 -tu2 /dev/urandom 2>/dev/null | $busybox tr -d ' \n')
-            case "$_raw" in ''|*[!0-9]*) _raw=$(( $(date +%s) % 40000 )) ;; esac
-            CHROOT_PORT=$(( _raw % 40000 + 20000 ))
-            $busybox netstat -tln 2>/dev/null | $busybox grep -q ":$CHROOT_PORT " || break
-            _try=$((_try + 1))
-        done
-        [ -z "$CHROOT_PORT" ] && CHROOT_PORT=$(( $(date +%s) % 40000 + 20000 ))
-        : > "$MODPATH/chroot.conf"
+        # 升级安装：沿用旧端口/密码，不重设密码（rootfs 没换，shadow 里还是旧哈希）
+        _keep_port=""
+        _keep_pw=""
+        if [ "$INSTALL_MODE" = "incremental" ]; then
+            _keep_port=$(awk -F= '$1 == "PORT" { print $2; exit }' "$MODPATH/chroot.conf" 2>/dev/null | tr -d ' \r')
+            _keep_pw=$(awk -F= '$1 == "PASS" { print $2; exit }' "$MODPATH/chroot.conf" 2>/dev/null | tr -d '\r')
+        fi
+
+        if [ -n "$_keep_port" ]; then
+            CHROOT_PORT="$_keep_port"
+            ui_print "- 升级安装：沿用现有 SSH 端口 $CHROOT_PORT"
+        else
+            #随机 SSH 端口（20000-59999），避开常见服务端口；被占用则重试
+            CHROOT_PORT=""
+            _try=0
+            while [ $_try -lt 8 ]; do
+                _raw=$($busybox od -An -N2 -tu2 /dev/urandom 2>/dev/null | $busybox tr -d ' \n')
+                case "$_raw" in ''|*[!0-9]*) _raw=$(( $(date +%s) % 40000 )) ;; esac
+                CHROOT_PORT=$(( _raw % 40000 + 20000 ))
+                $busybox netstat -tln 2>/dev/null | $busybox grep -q ":$CHROOT_PORT " || break
+                _try=$((_try + 1))
+            done
+            [ -z "$CHROOT_PORT" ] && CHROOT_PORT=$(( $(date +%s) % 40000 + 20000 ))
+            # 重装/首次安装才重置连接配置
+            : > "$MODPATH/chroot.conf"
+        fi
         conf_set PORT "$CHROOT_PORT" "$MODPATH/chroot.conf"
         conf_set USER root "$MODPATH/chroot.conf"
 
         #配置sshd
         if [ -f "$mnt/etc/ssh/sshd_config" ]; then
-            sed -i "s/^#*Port .*/Port $CHROOT_PORT/" $mnt/etc/ssh/sshd_config
+            if [ -n "$_keep_port" ]; then
+                # 升级安装：不动现有 Port，只在完全缺失时补一行
+                grep -qE '^[[:space:]]*Port[[:space:]]' $mnt/etc/ssh/sshd_config \
+                    || echo "Port $CHROOT_PORT" >> $mnt/etc/ssh/sshd_config
+            else
+                sed -i "s/^#*Port .*/Port $CHROOT_PORT/" $mnt/etc/ssh/sshd_config
+            fi
             sed -i 's/^#*PasswordAuthentication .*/PasswordAuthentication yes/' $mnt/etc/ssh/sshd_config
             sed -i 's/^#*PermitRootLogin .*/PermitRootLogin yes/' $mnt/etc/ssh/sshd_config
             # sftp 子系统：Ubuntu 26.04.1 默认已带，缺失时补上，重复时去重（重复定义会让 sshd 拒绝启动）
@@ -596,20 +638,30 @@ else
             fi
         fi
 
-        #生成随机root密码（不再使用弱密码 root/root）
-        ROOT_PW=$($busybox cat /dev/urandom | $busybox tr -dc 'A-Za-z0-9' | $busybox head -c 12)
-        [ -z "$ROOT_PW" ] && ROOT_PW="chroot$(date +%s)"
-        $busybox chroot $mnt /usr/bin/env -i \
-            PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TMPDIR=/tmp \
-            /bin/sh -c "echo 'root:$ROOT_PW' | chpasswd"
+        #root 密码：升级沿用，重装/首装重新生成
+        if [ -n "$_keep_pw" ]; then
+            ROOT_PW="$_keep_pw"
+            ui_print "- 升级安装：沿用现有 root 密码"
+        else
+            #生成随机root密码（不再使用弱密码 root/root）
+            ROOT_PW=$($busybox cat /dev/urandom | $busybox tr -dc 'A-Za-z0-9' | $busybox head -c 12)
+            [ -z "$ROOT_PW" ] && ROOT_PW="chroot$(date +%s)"
+            $busybox chroot $mnt /usr/bin/env -i \
+                PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TMPDIR=/tmp \
+                /bin/sh -c "echo 'root:$ROOT_PW' | chpasswd"
+        fi
 
-        #随机密码写入 module.prop 描述，模块管理器里直接可见
+        #模块描述：升级沿用旧描述（IP 变化由 WebUI 打开时刷新），重装/首装重写
         #密码存模块安装目录（/data/adb/modules 只有 root 可读，比 sdcard 安全）
         if [ -f "$MODPATH/module.prop" ]; then
             sed -i '/^description=/d' "$MODPATH/module.prop" 2>/dev/null
-            CHROOT_IP=$(get_chroot_ip)
-            if [ "$CHROOT_IP" = "127.0.0.1" ]; then CHROOT_TAG="仅本机"; else CHROOT_TAG="局域网"; fi
-            echo "description=连接$CHROOT_IP:$CHROOT_PORT($CHROOT_TAG),用户root,密码:$ROOT_PW［$ROOTFS_LABEL］" >> "$MODPATH/module.prop"
+            if [ -n "$_keep_port" ] && [ -n "$OLD_DESC" ]; then
+                echo "$OLD_DESC" >> "$MODPATH/module.prop"
+            else
+                CHROOT_IP=$(get_chroot_ip)
+                if [ "$CHROOT_IP" = "127.0.0.1" ]; then CHROOT_TAG="仅本机"; else CHROOT_TAG="局域网"; fi
+                echo "description=连接$CHROOT_IP:$CHROOT_PORT($CHROOT_TAG),用户root,密码:$ROOT_PW［$ROOTFS_LABEL］" >> "$MODPATH/module.prop"
+            fi
         fi
         #密码并入 chroot.conf（PASS=），与 PORT/USER 同一份连接配置
         #chroot.conf 在模块目录内，/data/adb 只有 root 可读；再收紧到 600
@@ -640,7 +692,7 @@ else
             ui_print "- SSH host key 已存入持久区"
         fi
 
-        ui_print "- SFTP 预装完成 (端口 $CHROOT_PORT, 用户 root)"
+        ui_print "- SFTP 就绪 (端口 $CHROOT_PORT, 用户 root)"
         ui_print "- root 密码: $ROOT_PW"
         ui_print "- 已写入模块描述与 chroot.conf（PASS）"
         ui_print "! 登录后请尽快修改密码，建议改用密钥登录"
@@ -663,20 +715,7 @@ fi
 printf '%s\n' "$ROOTFS_LABEL" > "$LINUX_DIR/rootfs-version.txt" 2>/dev/null
 else
     ui_print "- 仅更新模块：不停止、不卸载、不安装系统，只替换模块文件"
-    OLD_MODULE=/data/adb/modules/ChrootLinux
-    if [ -d "$OLD_MODULE" ] && [ "$OLD_MODULE" != "$MODPATH" ]; then
-        [ -f "$OLD_MODULE/chroot.conf" ] && cp -f "$OLD_MODULE/chroot.conf" "$MODPATH/chroot.conf" 2>/dev/null
-        # 旧版本把密码放在独立文件：迁移进 chroot.conf 的 PASS=
-        if [ -f "$OLD_MODULE/chroot-password.txt" ] && ! grep -q '^PASS=' "$MODPATH/chroot.conf" 2>/dev/null; then
-            _old_pw=$(tr -d ' \r\n' < "$OLD_MODULE/chroot-password.txt" 2>/dev/null)
-            [ -n "$_old_pw" ] && conf_set PASS "$_old_pw" "$MODPATH/chroot.conf"
-        fi
-        rm -f "$MODPATH/chroot-password.txt" 2>/dev/null
-        _old_desc=$(grep '^description=' "$OLD_MODULE/module.prop" 2>/dev/null | head -1)
-        if [ -n "$_old_desc" ] && [ -f "$MODPATH/module.prop" ]; then
-            sed -i '/^description=/d' "$MODPATH/module.prop" 2>/dev/null
-            echo "$_old_desc" >> "$MODPATH/module.prop"
-        fi
+    if [ -f "$MODPATH/chroot.conf" ] || [ -n "$OLD_DESC" ]; then
         ui_print "- 已保留旧模块的连接配置与描述"
     fi
 fi
