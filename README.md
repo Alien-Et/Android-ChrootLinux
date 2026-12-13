@@ -125,7 +125,7 @@ ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip   Ubuntu 26.04.1 LTS arm64
 5. 每个版本写入完整版本标记 `rootfs-version.txt`，zip 内 `module.prop` 描述会显示完整 Ubuntu 版本号
 6. 构建 zip 时按 matrix 的 `ZIP_NAME` 输出对应文件（`build-zip.py` 优先读 `CHROOTLINUX_ZIP`，其次读 `ZIP_NAME`），避免两个版本互相覆盖
 7. 发布任务会检出当前标签，`gh release create --verify-tag` 在本地校验标签后创建 Release，并上传两个 zip、`checksums.txt` 与 `update-24.json` / `update-26.json`
-8. Release 说明的「更新内容」优先取 `CHANGELOG.md` 对应版本段落，缺失时按提交前缀自动归组，末尾附 `compare` 对比链接，用户升级前就能看到本版改了什么（见 [10 发版与更新日志](docs/10.发版与更新日志.md)）
+8. Release 说明的「更新内容」= `CHANGELOG.md` 对应版本段落（摘要，排在最前）+ 上一个标签到本标签之间的全部提交列表，末尾附 `compare` 对比链接，用户升级前就能看到本版改了什么（见 [10 发版与更新日志](docs/10.发版与更新日志.md)）
 
 因此不再需要把 rootfs `.tar.gz` 上传进仓库，`chroot-linux-ubuntu.tar.gz` 只在 CI 运行时生成，并已加入 `.gitignore`。
 
