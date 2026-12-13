@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """把本仓库打包成 Magisk / KernelSU / APatch 模块 zip。"""
-import os, zipfile, hashlib
+import os, sys, zipfile, hashlib
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.environ.get('CHROOTLINUX_ZIP') or os.environ.get('ZIP_NAME') or os.path.join(HERE, 'ChrootLinux-Ubuntu26.04.1-LTS-arm64.zip')
@@ -46,6 +46,11 @@ FILES = [
     'docs/11.总结.md',
 ]
 STORE = {'chroot-linux-ubuntu.tar.gz'}
+
+# 只打印条目数，供 CI 校验使用（不打包、不检查文件是否存在）
+if '--count' in sys.argv:
+    print(len(FILES))
+    raise SystemExit(0)
 
 missing = [f for f in FILES if not os.path.isfile(os.path.join(HERE, f))]
 if missing:

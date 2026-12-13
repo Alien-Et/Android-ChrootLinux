@@ -73,16 +73,18 @@ jobs:
           set -euo pipefail
           ZIP="$ZIP_NAME"
           test -s "$ZIP"
-          python3 - "$ZIP" <<'PY'
+          EXPECTED="$(python3 tools/build-zip.py --count)"
+          echo "expected entries: $EXPECTED"
+          python3 - "$ZIP" "$EXPECTED" <<'PY'
           import sys, zipfile
-          path = sys.argv[1]
+          path, expected = sys.argv[1], int(sys.argv[2])
           with zipfile.ZipFile(path) as z:
               bad = z.testzip()
               names = z.namelist()
           if bad:
               raise SystemExit('bad zip entry: ' + bad)
-          if len(names) != 37:
-              raise SystemExit(f'expected 37 entries, got {len(names)}')
+          if len(names) != expected:
+              raise SystemExit(f'expected {expected} entries, got {len(names)}')
           print('ZIP_OK entries=%d' % len(names))
           PY
           sha256sum "$ZIP" > "checksums-$UBUNTU_BASE_VERSION.txt"
