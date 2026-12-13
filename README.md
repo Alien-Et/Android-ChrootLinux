@@ -1,5 +1,7 @@
 # ChrootLinux
 
+[中文](README.md) | [English](README_EN.md)
+
 在 Android 上以真 chroot 方式运行 **Ubuntu 24.04.5 LTS / 26.04.1 LTS (arm64)**，通过 SSH 使用，并把 Android 的命令行能力（`am` / `pm` / `cmd` / `dumpsys` / `input` / `screencap` / `logcat`）桥接进 Linux。
 
 - 支持 Magisk / KernelSU / APatch
