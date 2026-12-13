@@ -12,6 +12,17 @@
 - 发版顺序：先补本版段落并提交 → 再打标签 → 推送标签
 - 忘了写也不会空着，CI 会用提交记录兜底
 
+## [未发布]
+
+### 修复
+
+- 不再修改宿主全局主机名：chroot 与 Android 共享 UTS namespace，写 `/proc/sys/kernel/hostname` 会让宿主上的 `InetAddress.getLocalHost()` 抛 `UnknownHostException`，进而影响依赖本机名解析的程序
+- chroot 的 `/etc/hosts` 只在缺失或为空时初始化，不再每次启动覆盖用户修改
+
+### 维护
+
+- 升级后宿主主机名需重启才从 `linux` 恢复为 `localhost`；旧系统 hosts 里的 `linux` 别名不会被自动清理，无害
+
 ## [v1.1.1] - 2026-12-05
 
 ### 修复
