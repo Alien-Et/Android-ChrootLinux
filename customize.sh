@@ -580,6 +580,23 @@ else
             /bin/sh -c "dpkg --configure -a" 2>/dev/null
     fi
 
+    #预装 Xvfb（X11 虚拟显示，图形/桌面与 Mesa zink 需要）
+    # 同样走 env -i + TMPDIR=/tmp，避免 dpkg postinst 被安卓环境变量搞挂；
+    # CI 构建的 rootfs 已带 Xvfb，只有老 rootfs 才现场 apt 安装。
+    if [ ! -x "$mnt/usr/bin/Xvfb" ]; then
+        ui_print "- 正在预装 Xvfb..."
+        $busybox chroot $mnt /usr/bin/env -i \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            HOME=/root TERM=dumb TMPDIR=/tmp TMP=/tmp TEMP=/tmp \
+            DEBIAN_FRONTEND=noninteractive \
+            /bin/sh -c "mkdir -p /tmp && chmod 1777 /tmp && apt-get update && apt-get install -y --no-install-recommends xvfb && dpkg --configure -a"
+    else
+        ui_print "- 检测到 Xvfb，跳过安装"
+    fi
+    if [ ! -x "$mnt/usr/bin/Xvfb" ]; then
+        ui_print "! Xvfb 安装失败（可能未联网），启动后可在 chroot 内 apt install xvfb 补齐"
+    fi
+
     #检查安装结果，失败则不再继续配置
     if [ ! -x "$mnt/usr/sbin/sshd" ]; then
         ui_print "! openssh-server 安装失败（可能未联网）"

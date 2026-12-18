@@ -123,7 +123,7 @@ Flow:
 3. Actions writes the tag into `module.prop` inside the CI workspace:
    - `version=vX.Y.Z`
    - `versionCode=major×10000 + minor×100 + patch`
-4. The matrix builds 24.04.5 / 26.04.1 in parallel: it downloads the matching `ubuntu-base-*-base-arm64.tar.gz` from Ubuntu and verifies it with `SHA256SUMS`; on x86_64 runners it installs qemu user mode and registers binfmt, preinstalls `openssh-server / openssl / python3 / ca-certificates` inside the chroot, and finally packs `chroot-linux-ubuntu.tar.gz` as root
+4. The matrix builds 24.04.5 / 26.04.1 in parallel: it downloads the matching `ubuntu-base-*-base-arm64.tar.gz` from Ubuntu and verifies it with `SHA256SUMS`; on x86_64 runners it installs qemu user mode and registers binfmt, preinstalls `openssh-server / openssl / python3 / ca-certificates / xvfb` inside the chroot, and finally packs `chroot-linux-ubuntu.tar.gz` as root
 5. Each build writes a full version marker to `rootfs-version.txt`, and the `module.prop` description inside the zip shows the complete Ubuntu version
 6. Zip names come from the matrix `ZIP_NAME` (`build-zip.py` reads `CHROOTLINUX_ZIP` first, then `ZIP_NAME`) so the two versions never overwrite each other
 7. The release job checks out the tag, verifies it locally with `gh release create --verify-tag`, then creates the release and uploads both zips, `checksums.txt` and `update-24.json` / `update-26.json`

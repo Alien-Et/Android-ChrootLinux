@@ -105,7 +105,7 @@ APT::Get::AllowUnauthenticated "true";
 APTEOF
     apt-get update
     apt-get install -y --no-install-recommends \
-        openssh-server openssl python3 ca-certificates
+        openssh-server openssl python3 ca-certificates xvfb
     apt-get clean
     rm -rf /var/lib/apt/lists/*
 '
