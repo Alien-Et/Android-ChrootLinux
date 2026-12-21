@@ -98,6 +98,7 @@
   .chiprow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .dchip{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--dim);
     border:1px solid var(--stroke);border-radius:999px;padding:3px 9px}
+  .dchip.hot{color:#ffb37a;border-color:rgba(255,179,122,.45)}
   /* 运行状态放在 chip 行最右，跟 chip 同一套尺寸 */
   .chiprow .badge{margin-left:auto;font-size:10.5px;font-weight:600;padding:4px 11px}
 
@@ -305,7 +306,8 @@
     <section class="glass card" style="padding:14px 16px;margin-bottom:12px">
       <div class="chiprow">
         <span class="dchip" id="d-soc">SoC —</span>
-        <span class="dchip" id="d-temp">温度 —</span>
+        <span class="dchip" id="d-cputemp">CPU 温度 —</span>
+        <span class="dchip" id="d-gputemp">GPU 温度 —</span>
         <span class="dchip" id="d-load">负载 —</span>
         <span class="dchip" id="d-up">开机 —</span>
         <span class="badge" id="badge">检测中…</span>
@@ -458,7 +460,7 @@
     <p class="hint">当前操作对象是宿主机路径（不是 chroot 内视角），root 权限，删除不可恢复</p>
   </div>
 
-  <p class="hint" id="hint">状态每 5 秒自动刷新</p>
+  <p class="hint" id="hint">资源曲线每 2 秒采样一次</p>
 </div>
 
 <nav class="tabs" id="nav">
@@ -758,9 +760,10 @@
     tg.className = "btn " + (running ? "danger" : "primary");
     tg.dataset.running = running ? "1" : "0";
 
-    el("hint").textContent = running
-      ? ("ssh root@" + (lan || "127.0.0.1") + " -p " + port)
-      : "已停止，点「启动」拉起 chroot";
+    /* 底部提示行按当前页签走，不再显示 ssh 命令（状态页已有连接地址卡片） */
+    if (!el("page-status").hidden) {
+      el("hint").textContent = running ? "状态每 5 秒自动刷新" : "已停止，点「启动」拉起 chroot";
+    }
   }
 
   function copyText(v, okMsg) {
@@ -1065,6 +1068,12 @@
     return (kb / 1048576).toFixed(2) + " GB";
   }
 
+  function setTemp(id, label, v) {
+    var n = Number(v), ok = n > 0, e = el(id);
+    e.textContent = ok ? (label + " " + n + "℃") : (label + " 温度 —");
+    e.className = "dchip" + (ok && n >= 80 ? " hot" : "");
+  }
+
   async function dashTick() {
     if (el("page-dash").hidden) return;
     var raw = await sh(scriptCall("webui-dash.sh"));
@@ -1134,7 +1143,8 @@
     }
 
     el("d-soc").textContent = "SoC " + (d.SOC || "未知");
-    el("d-temp").textContent = (Number(d.TEMP) > 0 ? "温度 " + d.TEMP + "℃" : "温度 —");
+    setTemp("d-cputemp", "CPU", d.CPUTEMP);
+    setTemp("d-gputemp", "GPU", d.GPUTEMP);
     el("d-load").textContent = "负载 " + (d.LOAD1 || 0) + " / " + (d.LOAD5 || 0) + " / " + (d.LOAD15 || 0);
     var up = Number(d.UP) || 0;
     var uh = Math.floor(up / 3600), um = Math.floor((up % 3600) / 60);

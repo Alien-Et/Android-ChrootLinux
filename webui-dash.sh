@@ -6,7 +6,8 @@
 #   GPUBUSY=百分比(-1 表示不可读)
 #   DISKTOTAL/DISKUSED/DISKAVAIL (kB)
 #   DSKREAD/DSKWRITE=累计扇区(512B)  NETRX/NETTX=累计字节
-#   TEMP=摄氏度  LOAD1/LOAD5/LOAD15  UP=开机秒数  SOC=芯片
+#   TEMP=摄氏度  CPUTEMP/GPUTEMP=CPU/GPU 摄氏度(-1 表示不可读)
+#   LOAD1/LOAD5/LOAD15  UP=开机秒数  SOC=芯片
 # WEBUI_B64=1 时整段 base64 成单行（ksu.exec 只回传最后一行）
 
 emit() {
@@ -72,6 +73,46 @@ for _g in /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage \
     esac
     [ "$GPUBUSY" -ge 0 ] && break
 done
+
+# ---- CPU / GPU 温度 ----
+# CPU：高通平台是每核一个 zone（cpu-N-M / cpuss-N），取最大值；
+# GPU：优先 kgsl 自带 temp（毫摄氏度），读不到再回退 gpuss-N zone 取最大。
+# 必须先按 type 过滤再读 temp：本机 pmr735d_l_tz / pm8010n_tz / wls-therm 等
+# 音区读 temp 会让内核线程在驱动里空转卡死（实测卡死一个核，进程杀不掉直到退出），
+# 绝不能遍历读所有 zone 的 temp。type 本身随便读，只读 temp 要挑音区。
+CPUTEMP=-1
+GPUTEMP=-1
+for _z in /sys/class/thermal/thermal_zone*; do
+    [ -r "$_z/type" ] && [ -r "$_z/temp" ] || continue
+    _name=""
+    read -r _name < "$_z/type" 2>/dev/null || true
+    case "$_name" in
+        cpu-*|cpuss-*) _want=cpu ;;
+        gpuss*)        _want=gpu ;;
+        *) continue ;;
+    esac
+    _t=""
+    read -r _t < "$_z/temp" 2>/dev/null || true
+    case "$_t" in ''|*[!0-9]*) continue ;; esac
+    _t=$(( _t / 1000 ))
+    if [ "$_t" -le 0 ] || [ "$_t" -ge 120 ]; then continue; fi
+    if [ "$_want" = cpu ]; then
+        if [ "$_t" -gt "$CPUTEMP" ]; then CPUTEMP=$_t; fi
+    else
+        if [ "$_t" -gt "$GPUTEMP" ]; then GPUTEMP=$_t; fi
+    fi
+done
+if [ -r /sys/class/kgsl/kgsl-3d0/temp ]; then
+    _g=""
+    read -r _g < /sys/class/kgsl/kgsl-3d0/temp 2>/dev/null || true
+    case "$_g" in
+        ''|*[!0-9]*) ;;
+        *)
+            _g=$(( _g / 1000 ))
+            if [ "$_g" -gt 0 ] && [ "$_g" -lt 120 ]; then GPUTEMP=$_g; fi
+            ;;
+    esac
+fi
 
 # ---- 磁盘（/data 用户数据分区）----
 _disk=$(df -k /data 2>/dev/null | awk 'NR==2 { printf "%d %d %d", $2, $3, $4 }')
@@ -162,6 +203,8 @@ DSKWRITE=$DSKWRITE
 NETRX=$NETRX
 NETTX=$NETTX
 TEMP=$TEMP
+CPUTEMP=$CPUTEMP
+GPUTEMP=$GPUTEMP
 LOAD1=$LOAD1
 LOAD5=$LOAD5
 LOAD15=$LOAD15

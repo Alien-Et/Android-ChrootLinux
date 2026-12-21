@@ -20,7 +20,7 @@ Run **Ubuntu 24.04.5 LTS / 26.04.1 LTS (arm64)** on Android as a real chroot, us
 - Vendor partitions (`system_ext` / `product` / `my_*` / `*_dlkm`) are mounted read-only, so `screencap` and `app_process` work
 - First install deploys directly (no prompt); when a system already exists, the volume keys choose "upgrade / reinstall / module only": cross-version upgrades should reinstall the system, and the old rootfs is packed as a backup automatically
 - Four WebUI pages: dashboard (CPU / GPU / memory / storage charts), status (address / account / logs), file manager, process manager
-- The dashboard header shows SoC, temperature, load and uptime live, plus disk read/write and network throughput
+- The dashboard header shows SoC, CPU / GPU temperature, load and uptime live, plus disk read/write and network throughput
 - The process manager supports "inside chroot / all processes" scopes; selected processes get TERM first, then KILL
 - The WebUI shows the current chroot system version and manages RootFS backups (delete / roll back)
 - RootFS backup and rollback are handled by `rootfs-bak.sh` and shared by the installer and the WebUI; the WebUI can also start a backup manually
@@ -44,7 +44,7 @@ sftp -P <PORT> root@<IP>
 
 | Tab | Content |
 |---|---|
-| Dashboard | Four charts for CPU / GPU / memory / storage (last 2 minutes) + live cards (CPU / GPU / memory / storage / disk I/O / network) + SoC / temperature / load / uptime |
+| Dashboard | Four charts for CPU / GPU / memory / storage (last 2 minutes) + live cards (CPU / GPU / memory / storage / disk I/O / network) + SoC / CPU temperature / GPU temperature / load / uptime |
 | Status | Connection address, username and password, system version, mount points, RootFS backups, SSH logs |
 | Files | Browse chroot directories; preview / edit / create / rename / delete / upload |
 | Processes | Process list inside the chroot or all processes; kill selected ones |
